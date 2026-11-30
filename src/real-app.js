@@ -3,6 +3,7 @@ import { createSearchMap, createPointPicker, MAP_CATEGORY_META } from "./search-
 import hexPhotoUrl from "../assets/hex.png";
 import { localServices, mapUrl, nearbyMapUrl, findNearbyServices } from "./nearby-services.js";
 import { drawPoster } from "./pet-poster.js";
+import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, renderAlertCard } from "./account-views.js";
 
 (() => {
   "use strict";
@@ -16,8 +17,9 @@ import { drawPoster } from "./pet-poster.js";
   const states = { active: "Em busca", located: "Localizado", reunited: "Reunido", closed: "Encerrado" };
   const types = { lost: "Animal desaparecido", found: "Animal encontrado" };
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  const protectedRoutes = new Set(["minha-conta", "minha-empresa", "agenda", "carteirinha", "meus-animais", "novo-animal", "animal", "editar-animal", "publicar", "editar", "painel-tutor", "avistamento", "denunciar", "admin"]);
+  const protectedRoutes = new Set(["favoritos", "minha-conta", "minha-empresa", "agenda", "carteirinha", "meus-animais", "novo-animal", "animal", "editar-animal", "publicar", "editar", "painel-tutor", "avistamento", "denunciar", "admin"]);
   let generation = 0;
+  let favoriteIds = new Set();
   let filters = { query: "", type: "", status: "" };
   let homeFocusTarget = "";
   let photos = [];
@@ -145,6 +147,7 @@ import { drawPoster } from "./pet-poster.js";
     document.body.classList.add("bp-real-app");
     root.classList.add("real-app");
     root.classList.toggle("local-preview", localPreview);
+    if(localPreview) void window.BPLocalPreview.retryPhotoCleanup().catch(()=>{});
     root.innerHTML = `<header class="app-header"><a class="logo" href="#home" aria-label="BuscaPet, início">${icon("paw")}<span class="wordmark">Busca<strong>Pet</strong></span></a><nav class="main-nav" aria-label="Navegação principal" id="real-nav"></nav><div class="header-actions" id="real-header-actions"></div><button class="menu-toggle" type="button" aria-controls="real-mobile-nav" aria-expanded="false" aria-label="Abrir menu"><span aria-hidden="true">☰</span><span>Menu</span></button><nav class="mobile-nav" id="real-mobile-nav" aria-label="Menu móvel" hidden></nav></header>${localPreview ? "" : '<div class="demo-strip"><span>Ambiente de homologação · use somente dados e imagens autorizados</span></div>'}<div id="real-toast" class="toast" role="status" aria-live="polite"></div><section id="real-screen" class="screen current" aria-live="off"></section><dialog id="real-dialog" class="dialog"></dialog>`;
     document.querySelector("#real-dialog").addEventListener("close", () => lastDialogFocus?.focus());
     window.matchMedia("(min-width: 1200px)").addEventListener("change", (event) => { if (event.matches) closeMobileMenu(); });
@@ -412,15 +415,7 @@ import { drawPoster } from "./pet-poster.js";
     });
     requestAnimationFrame(() => pointPicker?.invalidateSize());
   }
-  function alertCard(item) {
-    const type = types[item.type] || "Alerta da comunidade";
-    const status = states[item.status] || "Situação indisponível";
-    const location = [item.region, item.city].filter(Boolean).join(", ") || "Região não informada";
-    const searchable = [type, status, item.city, item.region, item.public_reference, item.description]
-      .filter((value) => typeof value === "string" && value.trim())
-      .join(" ").toLocaleLowerCase("pt-BR");
-    return `<article class="pet occurrence-card" data-occurrence-card data-search="${esc(searchable)}"><div class="photo" data-alert-photo="${esc(item.id)}" aria-busy="true"><span class="photo-placeholder">${icon("paw")}<small>Carregando foto autorizada</small></span></div><div class="pet-body"><div class="card-tags"><span class="tag ${item.type === "found" ? "found" : ""}">${esc(type)}</span><span class="tag occurrence-status">${esc(status)}</span></div><p class="card-kicker">Alerta da comunidade</p><h3>${esc(type)} <span>em ${esc(item.city || "região informada")}</span></h3><p class="pet-description">${esc(item.description || "Sem descrição pública adicional.")}</p><p class="pet-location">${icon("pin")} ${esc(location)}<span>Localização aproximada</span></p>${item.public_reference ? `<p class="card-reference">${esc(item.public_reference)}</p>` : ""}<div class="card-bottom"><span>Visto em</span><time datetime="${esc(item.last_seen_at || "")}">${fmtDate(item.last_seen_at)}</time></div><div class="card-footer"><span>Detalhes e avistamentos</span><b aria-hidden="true">Ver alerta →</b></div></div><a class="card-link" href="${url("pet", item.id)}" aria-label="Ver ${esc(type).toLocaleLowerCase("pt-BR")} em ${esc(location)}"></a></article>`;
-  }
+  const alertCard = item => renderAlertCard(item,{types,states,esc,icon,fmtDate,url,localPreview,favoriteIds});
   function photoDiagnostic(phase, photo, error = null) {
     console.error("[BuscaPet][foto]", {
       phase, occurrenceId: photo?.occurrence_id || null, storagePath: photo?.storage_path || null,
@@ -568,7 +563,7 @@ import { drawPoster } from "./pet-poster.js";
     const reportLink = canReport
       ? `<a class="btn secondary" href="${url("denunciar", id)}">${user() ? "Denunciar alerta" : "Entrar para denunciar"}</a>`
       : "";
-    setPage(shell(types[row.type], `${row.city} · ${row.region}`, `<a class="back-link" href="#home">‹ Voltar aos alertas</a><div class="detail-layout"><div><div id="real-photo-gallery" class="detail-photo"><span class="photo-placeholder">${icon("paw")}<small>Sem foto</small></span></div></div><div><div class="fact-line"><span class="tag">${states[row.status]}</span><span class="tag">${row.visibility === "public" ? "Público" : "Privado"}</span></div><div class="detail"><div><span class="ico">${icon("pin")}</span><p><small>Local aproximado</small><b>${esc(row.region)} · ${esc(row.city)}</b><small>${esc(row.public_reference || "Sem referência adicional")}</small></p></div><div><span class="ico">${icon("calendar")}</span><p><small>Visto em</small><b>${fmtDate(row.last_seen_at, true)}</b></p></div></div><h2 class="section-heading">Descrição</h2><p class="desc">${esc(row.description)}</p><div class="actions"><a class="btn secondary" href="${url("mapa", id)}">${icon("map")}Ver no mapa</a>${localPreview && row.visibility === "public" ? `<a class="btn secondary" href="${url("cartaz", id)}">Criar cartaz</a>` : ""}${localPreview && row.visibility === "public" && row.status === "active" ? `<a class="btn secondary" href="${url("semelhantes", id)}">Possíveis correspondências</a>` : ""}${canReport ? `<a class="btn primary" href="${url("avistamento", id)}">${user() ? "Registrar avistamento" : "Entrar para registrar avistamento"}</a>` : ""}${reportLink}${contactAction}${mine ? `<a class="btn secondary" href="${url("editar", id)}">Editar alerta</a><a class="btn secondary" href="${url("painel-tutor")}">Minha área</a>` : ""}</div>${mine && row.visibility !== "under_review" ? `<div class="actions" aria-label="Alterar situação do alerta">${nextStates.map((state) => `<button class="btn secondary small" data-action="status" data-id="${esc(id)}" data-status="${state}">Marcar: ${states[state]}</button>`).join("")}</div>` : ""}</div></div><section id="real-sightings" aria-label="Avistamentos autorizados"></section>`, false), "Detalhes do alerta");
+    setPage(shell(types[row.type], `${row.city} · ${row.region}`, `<a class="back-link" href="#home">‹ Voltar aos alertas</a><div class="detail-layout"><div><div id="real-photo-gallery" class="detail-photo"><span class="photo-placeholder">${icon("paw")}<small>Sem foto</small></span></div></div><div><div class="fact-line"><span class="tag">${states[row.status]}</span><span class="tag">${row.visibility === "public" ? "Público" : "Privado"}</span></div><div class="detail"><div><span class="ico">${icon("pin")}</span><p><small>Local aproximado</small><b>${esc(row.region)} · ${esc(row.city)}</b><small>${esc(row.public_reference || "Sem referência adicional")}</small></p></div><div><span class="ico">${icon("calendar")}</span><p><small>Visto em</small><b>${fmtDate(row.last_seen_at, true)}</b></p></div></div>${rewardMarkup(row,{esc,icon})}<h2 class="section-heading">Descrição</h2><p class="desc">${esc(row.description)}</p><div class="actions">${localPreview && row.visibility === "public" ? favoriteButton(id,favoriteIds.has(id),{esc,icon}) : ""}<a class="btn secondary" href="${url("mapa", id)}">${icon("map")}Ver no mapa</a>${localPreview && row.visibility === "public" ? `<a class="btn secondary" href="${url("cartaz", id)}">Criar cartaz</a>` : ""}${localPreview && row.visibility === "public" && row.status === "active" ? `<a class="btn secondary" href="${url("semelhantes", id)}">Possíveis correspondências</a>` : ""}${canReport ? `<a class="btn primary" href="${url("avistamento", id)}">${user() ? "Registrar avistamento" : "Entrar para registrar avistamento"}</a>` : ""}${reportLink}${contactAction}${mine ? `<a class="btn secondary" href="${url("editar", id)}">Editar alerta</a><a class="btn secondary" href="${url("painel-tutor")}">Minha área</a>` : ""}</div>${mine && row.visibility !== "under_review" ? `<div class="actions" aria-label="Alterar situação do alerta">${nextStates.map((state) => `<button class="btn secondary small" data-action="status" data-id="${esc(id)}" data-status="${state}">Marcar: ${states[state]}</button>`).join("")}</div>` : ""}</div></div><section id="real-sightings" aria-label="Avistamentos autorizados"></section>`, false), "Detalhes do alerta");
     if (localPreview && row.visibility === "under_review") {
       const visibility = document.querySelector(".detail-layout .fact-line .tag:nth-child(2)");
       if (visibility) visibility.textContent = "Oculta para moderação";
@@ -972,7 +967,7 @@ import { drawPoster } from "./pet-poster.js";
         <a class="btn secondary" href="#publicar/lost">Meu pet sumiu</a>
         <a class="btn secondary" href="#publicar/found">Encontrei um pet</a>
         <a class="btn secondary" href="#meus-animais">Meus animais</a>
-        ${localPreview ? '<a class="btn secondary" href="#agenda">Agenda de cuidados</a>' : ""}
+        ${localPreview ? '<a class="btn secondary" href="#agenda">Agenda de cuidados</a><a class="btn secondary" href="#favoritos">Meus favoritos</a>' : ""}
       </div>
       <div class="dashboard-summary dashboard-summary-tutor" aria-label="Resumo da minha conta">
         ${metrics.map(([number, label]) => `<div><b>${number}</b><span>${label}</span></div>`).join("")}
@@ -1517,14 +1512,28 @@ import { drawPoster } from "./pet-poster.js";
   }
   function renderAccount() {
     const current = user();
-    if (localPreview) return setPage(shell("Minha conta", "Confira seus dados e acompanhe suas atividades.", `<dl class="account-details"><div><dt>Nome</dt><dd>${esc(current.name)}</dd></div><div><dt>E-mail</dt><dd>${esc(current.email)}</dd></div><div><dt>Situação</dt><dd>${current.status === "suspended" ? "Suspensa" : "Ativa"}</dd></div><div><dt>Perfil</dt><dd>${current.activeRole === "administrador" ? "Administrador" : current.activeRole === "parceiro" ? "Empresa" : "Tutor"}</dd></div></dl><div class="actions">${current.activeRole === "parceiro" ? '<a class="btn primary" href="#minha-empresa">Gerenciar minha empresa</a>' : ""}<button class="btn secondary" data-action="logout">Sair</button><button class="btn danger" data-action="clear-local-preview">Apagar dados deste dispositivo</button></div>`, true), "Minha conta");
+
     setPage(shell("Minha conta", "Dados da sua Conta BuscaPet.", `<dl class="account-details"><div><dt>Nome</dt><dd>${esc(current.name)}</dd></div><div><dt>E-mail</dt><dd>${esc(current.email)}</dd></div><div><dt>Situação</dt><dd>${current.status === "suspended" ? "Suspensa" : "Ativa"}</dd></div><div><dt>Tipo de conta</dt><dd>Conta BuscaPet</dd></div></dl><div class="actions"><a class="btn secondary" href="#esqueci-senha">Trocar senha por e-mail</a><button class="btn secondary" data-action="logout">Sair</button></div><p class="hint">As permissões sensíveis são verificadas no servidor. Recursos administrativos não são exibidos nesta versão.</p>`, true), "Minha conta");
   }
-  function account() {
+  async function account(ticket) {
+    if(localPreview) {
+      const profile=await D.getOwnPersonalProfile();
+      if(ticket!==generation)return;
+      setPage(shell("Minha conta","Gerencie seu perfil e seus dados neste navegador.",localAccountMarkup(user(),profile,{esc,icon}),true),"Minha conta");
+      return;
+    }
     renderAccount();
-    if (localPreview) return;
     const current = user();
     document.querySelector("#real-screen .account-details")?.insertAdjacentHTML("afterend", `<form class="form" id="real-account-form"><label>Nome de exibição<input class="control" name="full_name" value="${esc(current.name)}" minlength="2" maxlength="80" required></label><p class="form-error" role="alert"></p><button class="btn secondary" type="submit">Salvar nome</button></form>`);
+  }
+  async function favorites(ticket) {
+    if(!localPreview)return unavailable("Favoritos indisponíveis");
+    const rows=await D.listFavorites();
+    if(ticket!==generation)return;
+    setPage(shell("Meus favoritos","Acompanhe os alertas públicos que você salvou.",rows.length
+      ? '<div class="alert-grid">'+rows.map(alertCard).join("")+'</div>'
+      : empty("Nenhum favorito","Salve alertas usando o coração nos cartões.")+'<div class="actions"><a class="btn primary" href="#home">Explorar alertas</a></div>'),"Meus favoritos");
+    void showAlertPhotos(rows,ticket,true);
   }
   function unavailable(heading = "Página indisponível") {
     setPage(shell(heading, "Este recurso ainda não está disponível nesta versão.", '<a class="btn primary" href="#home">Voltar aos alertas</a>', true), heading);
@@ -1558,6 +1567,8 @@ import { drawPoster } from "./pet-poster.js";
         navigate("#login");
         return;
       }
+      favoriteIds = localPreview && user() ? new Set(await D.listFavoriteIds()) : new Set();
+      if(ticket!==generation)return;
       chrome(route === "map" ? "mapa" : route);
       if (localPreview && route === "admin") return localAdminPage(id, detailId, ticket);
       if (route === "admin" && (["ocorrencias", "denuncias", "moderacao"].includes(id)
@@ -1609,7 +1620,8 @@ import { drawPoster } from "./pet-poster.js";
       else if (route === "admin" && !id) await adminDashboard(ticket);
       else if (route === "admin") unavailable("Página administrativa indisponível");
       else if (route === "avistamento") await sightingForm(id, ticket);
-      else if (route === "minha-conta") account();
+      else if (route === "minha-conta") await account(ticket);
+      else if (route === "favoritos") await favorites(ticket);
       else staticPage(route);
     } catch (error) {
       if (ticket === generation) setPage(shell("Não foi possível carregar", fail(error), '<button class="btn primary" data-action="retry">Tentar novamente</button>', true), "Erro");
@@ -1771,7 +1783,20 @@ import { drawPoster } from "./pet-poster.js";
     event.preventDefault();
     if (!form.reportValidity()) return;
     await busy(form, async () => {
-      if (form.id === "real-account-form") {
+      if (form.id === "real-local-profile-form" && localPreview) {
+        const patch={name:formValue(form,"name"),phone:formValue(form,"phone"),contactPreference:formValue(form,"contactPreference")};
+        const file=form.elements.avatar?.files?.[0];
+        if(file)patch.avatar=await prepareAvatar(file);
+        else if(form.elements.removeAvatar?.checked)patch.avatar="";
+        await D.saveOwnPersonalProfile(patch);
+        message("Perfil atualizado.");
+        void render();
+      } else if (form.id === "real-delete-local-account" && localPreview) {
+        if(!window.confirm("Excluir definitivamente sua conta e seus registros deste dispositivo?"))return;
+        const result=await D.deleteOwnAccount(String(new FormData(form).get("password")||""),form.elements.confirmDelete?.checked===true);
+        notice=result.pending ? "Conta excluída. Algumas fotos locais serão limpas na próxima visita." : "Conta excluída deste dispositivo.";
+        navigate("#login");
+      } else if (form.id === "real-account-form") {
         await D.updateProfile({ full_name: formValue(form, "full_name") });
         await A.refresh();
         message("Dados da conta atualizados.");
@@ -1952,7 +1977,24 @@ import { drawPoster } from "./pet-poster.js";
     if (!target) return;
     const action = target.dataset.action;
     try {
-      if (action === "enter-local-preview") {
+      if (action === "toggle-favorite" && localPreview) {
+        if(!user()){sessionStorage.setItem("bp.real.returnTo",location.hash||"#home");navigate("#login");return;}
+        if(target.disabled)return;
+        target.disabled=true;
+        try{
+          const saved=await D.setFavorite(target.dataset.id,!favoriteIds.has(target.dataset.id));
+          if(saved)favoriteIds.add(target.dataset.id);else favoriteIds.delete(target.dataset.id);
+          message(saved?"Alerta salvo nos favoritos.":"Alerta removido dos favoritos.");
+          if(routeInfo().route==="favoritos")void render();
+          else for(const button of document.querySelectorAll('[data-action="toggle-favorite"]')){
+            if(button.dataset.id!==target.dataset.id)continue;
+            button.setAttribute("aria-pressed",String(saved));
+            const label=saved?"Remover dos favoritos":"Salvar nos favoritos";
+            button.setAttribute("aria-label",label);button.title=label;
+            if(button.querySelector("span"))button.querySelector("span").textContent=label;
+          }
+        }finally{target.disabled=false;}
+      } else if (action === "enter-local-preview") {
         const role = target.dataset.role || "tutor";
         window.BPLocalPreview.enter(role);
         navigate(role === "admin" ? "#admin" : returnAfterLogin());

@@ -71,6 +71,7 @@
     const storageKey = keyFor(userId, formType, recordId);
     let timer = null;
     const save = () => {
+      if(pendingSaves.get(storageKey)!==save)return;
       const values = {};
       for (const name of fields) {
         const field = form.elements.namedItem(name);
