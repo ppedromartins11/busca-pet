@@ -3,6 +3,7 @@ import { createSearchMap, createPointPicker, MAP_CATEGORY_META } from "./search-
 import hexPhotoUrl from "../assets/hex.png";
 import { localServices, mapUrl, nearbyMapUrl, findNearbyServices } from "./nearby-services.js";
 import { drawPoster } from "./pet-poster.js";
+import { createAlertPhotoLoader } from "./alert-photo-loader.js";
 import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, renderAlertCard } from "./account-views.js";
 
 (() => {
@@ -123,7 +124,10 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   function fail(error) {
     return error?.message || "Não foi possível concluir. Tente novamente.";
   }
+  const photoLoader = createAlertPhotoLoader({D,esc,icon,trackPhoto:source=>photos.push(source),discardPhoto,isCurrent:ticket=>ticket===generation});
+  const showAlertPhotos = photoLoader.showAlertPhotos;
   function releasePhotos() {
+    photoLoader.clear();
     for (const source of photos) URL.revokeObjectURL(source);
     photos = [];
   }
@@ -416,90 +420,6 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     requestAnimationFrame(() => pointPicker?.invalidateSize());
   }
   const alertCard = item => renderAlertCard(item,{types,states,esc,icon,fmtDate,url,localPreview,favoriteIds});
-  function photoDiagnostic(phase, photo, error = null) {
-    console.error("[BuscaPet][foto]", {
-      phase, occurrenceId: photo?.occurrence_id || null, storagePath: photo?.storage_path || null,
-      httpStatus: error?.status ?? null, code: error?.code ?? null,
-      source: error?.source ?? "browser-image", blobType: error?.blobType ?? null,
-      blobSize: error?.blobSize ?? null,
-      cause: error?.message || String(error || "Imagem não pôde ser decodificada."),
-    });
-  }
-  function alertPhotoPlaceholder(target, text) {
-    target.removeAttribute("aria-busy");
-    target.innerHTML = `<span class="photo-placeholder">${icon("paw")}<small>${esc(text)}</small></span>`;
-  }
-  async function showAlertPhotos(rows, ticket, eager = false) {
-    if (!rows.length) return;
-    let metadata;
-    try { metadata = await D.listPublicCoverPhotos(rows.map((row) => row.id)); }
-    catch (error) {
-      photoDiagnostic("metadata", null, error);
-      document.querySelectorAll("[data-alert-photo]").forEach((target) => alertPhotoPlaceholder(target, "Foto indisponível"));
-      return;
-    }
-    const covers = new Map();
-    for (const photo of metadata) if (!covers.has(photo.occurrence_id)) covers.set(photo.occurrence_id, photo);
-    const targets = [...document.querySelectorAll("[data-alert-photo]")]
-      .map((target) => ({ target, photo: covers.get(target.dataset.alertPhoto) }));
-    for (const { target, photo } of targets) if (!photo) alertPhotoPlaceholder(target, "Foto não informada");
-    const queuedTargets = targets.filter(({ photo }) => photo);
-    const queue = [];
-    let active = 0;
-    const next = () => {
-      while (active < 4 && queue.length) {
-        const { target, photo } = queue.shift();
-        active += 1;
-        void (async () => {
-          try {
-            const blob = await D.downloadPhoto(photo.storage_path);
-            if (!target.isConnected) return;
-            const source = URL.createObjectURL(blob);
-            const image = document.createElement("img");
-            image.className = "alert-cover";
-            image.alt = "Foto do alerta de animal";
-            image.loading = eager ? "eager" : "lazy";
-            image.decoding = "async";
-            image.addEventListener("load", () => {
-              image.classList.add("is-loaded");
-              target.removeAttribute("aria-busy");
-            }, { once: true });
-            image.addEventListener("error", () => {
-              discardPhoto(source);
-              photoDiagnostic("decode", photo, Error("O navegador não conseguiu decodificar a imagem."));
-              if (target.isConnected) alertPhotoPlaceholder(target, "Foto indisponível");
-            }, { once: true });
-            if (!target.isConnected) { URL.revokeObjectURL(source); return; }
-            photos.push(source);
-            image.src = source;
-            target.replaceChildren(image);
-          } catch (error) {
-            photoDiagnostic("download-or-decode", photo, error);
-            if (target.isConnected) alertPhotoPlaceholder(target, "Foto indisponível");
-          } finally {
-            active -= 1;
-            next();
-          }
-        })();
-      }
-    };
-    const enqueue = (entry) => {
-      if (entry.target.dataset.photoQueued) return;
-      entry.target.dataset.photoQueued = "true";
-      queue.push(entry);
-      next();
-    };
-    if (eager || !("IntersectionObserver" in window)) { queuedTargets.forEach(enqueue); return; }
-    const targetRecords = new Map(queuedTargets.map((entry) => [entry.target, entry]));
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) if (entry.isIntersecting) {
-        observer.unobserve(entry.target);
-        const record = targetRecords.get(entry.target);
-        if (record) enqueue(record);
-      }
-    }, { rootMargin: "600px 0px" });
-    queuedTargets.forEach((entry) => observer.observe(entry.target));
-  }
   function resultCountText(count) {
     return `${count} ${count === 1 ? "alerta encontrado" : "alertas encontrados"}`;
   }
@@ -1567,7 +1487,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         navigate("#login");
         return;
       }
-      favoriteIds = localPreview && user() ? new Set(await D.listFavoriteIds()) : new Set();
+      favoriteIds = localPreview && user()?.status === "active" ? new Set(await D.listFavoriteIds()) : new Set();
       if(ticket!==generation)return;
       chrome(route === "map" ? "mapa" : route);
       if (localPreview && route === "admin") return localAdminPage(id, detailId, ticket);
@@ -1785,9 +1705,11 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     await busy(form, async () => {
       if (form.id === "real-local-profile-form" && localPreview) {
         const patch={name:formValue(form,"name"),phone:formValue(form,"phone"),contactPreference:formValue(form,"contactPreference")};
+        const owner=user()?.id;
         const file=form.elements.avatar?.files?.[0];
         if(file)patch.avatar=await prepareAvatar(file);
         else if(form.elements.removeAvatar?.checked)patch.avatar="";
+        if(user()?.id!==owner || !form.isConnected)throw Error("A sessão ou página foi alterada. Tente novamente.");
         await D.saveOwnPersonalProfile(patch);
         message("Perfil atualizado.");
         void render();

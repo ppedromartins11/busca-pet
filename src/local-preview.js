@@ -775,7 +775,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     async localAdminSnapshot() {
       requireAdmin();
       const data = read();
-      return copy({ users: [{ ...SAMPLE_TUTOR, status: data.tutorStatus, test_record: true }, ...data.accounts.map((a) => ({ id: a.id, name: profileName(a), email: a.email, status: a.status, test_record: true }))], pets: data.pets, occurrences: data.occurrences, reports: data.reports, history: data.adminHistory, sightings: data.sightings, businesses: data.businesses });
+      return copy({ users: [{ ...SAMPLE_TUTOR, name: profileName(SAMPLE_TUTOR), status: data.tutorStatus, test_record: true }, ...data.accounts.map((a) => ({ id: a.id, name: profileName(a), email: a.email, status: a.status, test_record: true }))], pets: data.pets, occurrences: data.occurrences, reports: data.reports, history: data.adminHistory, sightings: data.sightings, businesses: data.businesses });
     },
     async localAdminAction(kind, id, decision, reason) {
       requireAdmin();
