@@ -57,7 +57,7 @@ test("perfil privado, validação, foto e migração de dados existentes",async(
   await next.A.signOut();await next.A.signIn("admin@buscapet.test","BuscaPet@2026");
   assert.equal((await next.D.getOwnPersonalProfile()).phone,"");
   assert.equal((await next.D.getOwnPersonalProfile()).canDelete,false);
-  await assert.rejects(next.D.deleteOwnAccount("BuscaPet@2026",true),/demonstração/);
+  await assert.rejects(next.D.deleteOwnAccount("BuscaPet@2026",true),/não permite exclusão individual/);
 });
 test("exclusão confirmada remove dados dependentes e mantém outra conta",async()=>{
   const {A,D,read}=await boot();
