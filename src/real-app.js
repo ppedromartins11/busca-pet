@@ -385,7 +385,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   }
   function pointPickerMarkup(kind) {
     const occurrence = kind === "occurrence";
-    return `<fieldset class="geo-picker full"><legend>${occurrence ? "Última região conhecida" : "Região do avistamento"} (opcional)</legend><p>Use sua localização atual para ir direto à sua região, ou navegue no mapa. Depois, toque no lugar onde o animal foi visto pela última vez ou arraste o marcador. Pelo teclado, mova o mapa com as setas e use "Marcar centro do mapa". A área roxa indica o que será divulgado: um raio aproximado de 900 metros, nunca sua posição exata.</p><div class="geo-picker-location-actions"><button class="btn secondary" type="button" data-action="locate-point">${icon("pin")} Usar minha localização atual</button><span class="hint">Centraliza o mapa; não marca nem publica sua posição automaticamente.</span></div><p id="point-location-status" class="geo-picker-location-status" role="status" aria-live="polite"></p><div class="geo-picker-map" id="${kind}-point-map" role="application" aria-label="Escolha uma região aproximada no mapa"></div><div class="actions"><button class="btn secondary small" type="button" data-action="choose-center">Marcar centro do mapa</button><button class="btn secondary small" type="button" data-action="clear-point">Remover região marcada</button></div><p id="point-selection-status" role="status">Nenhuma região marcada.</p><label>Referência pública da região<input class="control" name="location_description" maxlength="200" placeholder="Ex.: perto da praça central"></label><label class="check-label"><input type="checkbox" name="location_consent"><span>Autorizo divulgar esta região aproximada no mapa público${occurrence ? "." : " somente após revisão e aprovação do tutor."}</span></label></fieldset>`;
+    return `<fieldset class="geo-picker full"><legend>${occurrence ? "Última região conhecida" : "Região do avistamento"} (opcional)</legend><p>Use sua localização atual para ir direto à sua região, ou navegue no mapa. Depois, toque no lugar onde o animal foi visto pela última vez ou arraste o marcador. Pelo teclado, mova o mapa com as setas e use "Marcar centro do mapa". Amplie o mapa para marcar o local com mais precisão. O marcador indica sua escolha nesta tela; a área roxa mostra o centro aproximado que será publicado, com raio de 900 metros.</p><div class="geo-picker-location-actions"><button class="btn secondary" type="button" data-action="locate-point">${icon("pin")} Usar minha localização atual</button><span class="hint">Centraliza o mapa; não marca nem publica sua posição automaticamente.</span></div><p id="point-location-status" class="geo-picker-location-status" role="status" aria-live="polite"></p><div class="geo-picker-map" id="${kind}-point-map" role="application" aria-label="Escolha uma região aproximada no mapa"></div><div class="actions"><button class="btn secondary small" type="button" data-action="choose-center">Marcar centro do mapa</button><button class="btn secondary small" type="button" data-action="clear-point">Remover região marcada</button></div><p id="point-selection-status" role="status">Nenhuma região marcada.</p><label>Referência pública da região<input class="control" name="location_description" maxlength="200" placeholder="Ex.: perto da praça central"></label><label class="check-label"><input type="checkbox" name="location_consent"><span>Autorizo divulgar esta região aproximada no mapa público${occurrence ? "." : " somente após revisão e aprovação do tutor."}</span></label></fieldset>`;
   }
   function mountPointPicker(kind, initial = null) {
     const target = document.querySelector(`#${kind}-point-map`);
@@ -395,10 +395,13 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     pointPicker = createPointPicker(target, {
       initial: kind === "occurrence" ? initial : null,
       center: kind === "sighting" ? initial : null,
-      onChange: (point) => {
+      localPresentation: localPreview,
+      onChange: (point, { existing } = {}) => {
       selectedPoint = point;
       const status = document.querySelector("#point-selection-status");
-      if (status) status.textContent = "Ponto escolhido. A área roxa mostra a região pública aproximada (raio de 900 m).";
+      if (status) status.textContent = existing
+        ? "Região publicada anteriormente. Arraste o marcador ou toque no mapa para alterá-la."
+        : "Ponto escolhido no mapa. A área roxa mostra a região pública aproximada (raio de 900 m).";
       if (kind === "occurrence" && initial
         && (point.latitude !== initial.latitude || point.longitude !== initial.longitude)) {
         const consent = document.querySelector('[name="location_consent"]');
