@@ -23,7 +23,11 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - name: Selecionar navegador instalado no runner
+        run: |
+          chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          test -x "$chrome"
+          echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
       - name: Executar jornada isolada no site original
         shell: bash
         run: |
@@ -31,7 +35,9 @@ jobs:
           curl -fsS "$BASE_URL/" >/dev/null
           case "${{ matrix.suite }}" in
             presentation) node tests/presentation-homologation.browser.cjs ;;
-            adicionais) node tests/production-audit.browser.cjs ;;
+            adicionais)
+              sed -i 's/chromium.launch({headless:true})/chromium.launch({headless:true,executablePath:process.env.CHROME_PATH})/' tests/production-audit.browser.cjs
+              node tests/production-audit.browser.cjs ;;
             *)
               case "${{ matrix.suite }}" in
                 cadastro) file=tests/modern-preview-journey.browser.cjs ;;
