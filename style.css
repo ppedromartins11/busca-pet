@@ -3421,3 +3421,19 @@ textarea.control {
 @media print {
   .bp-libras-fallback, #vlibras-widget, [vw], .accessibility-trigger { display:none!important; }
 }
+
+/* Em notebooks, os perfis com mais destinos usam uma segunda linha completa. */
+@media (min-width:1200px) and (max-width:1540px) {
+  .bp-real-app .app-header:has(.main-nav a[href="#admin"]),
+  .bp-real-app .app-header:has(.main-nav a[href="#minha-empresa"]) {
+    display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px 12px;
+  }
+  .bp-real-app .app-header:has(.main-nav a[href="#admin"]) > .main-nav,
+  .bp-real-app .app-header:has(.main-nav a[href="#minha-empresa"]) > .main-nav {
+    grid-column:1/-1;grid-row:2;justify-content:center;margin:0;gap:4px 12px;
+  }
+  .bp-real-app .app-header:has(.main-nav a[href="#admin"]) > .header-actions,
+  .bp-real-app .app-header:has(.main-nav a[href="#minha-empresa"]) > .header-actions {grid-column:3;grid-row:1;}
+  .bp-real-app .app-header:has(.main-nav a[href="#admin"]) > .accessibility-trigger,
+  .bp-real-app .app-header:has(.main-nav a[href="#minha-empresa"]) > .accessibility-trigger {grid-column:4;grid-row:1;}
+}

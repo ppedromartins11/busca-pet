@@ -59,7 +59,7 @@ async function login(page,email){
  try{
  for(const [width,height] of [[320,568],[390,844],[768,1024],[1024,768],[1200,800],[1366,768],[1920,1080],[3440,1440]]){
    const ctx=await browser.newContext({viewport:{width,height}});
-   await ctx.addInitScript(()=>localStorage.setItem("bp.ui.preferences",JSON.stringify({theme:"light",vlibras:false})));
+   await ctx.addInitScript(()=>{if(!localStorage.getItem("bp.ui.preferences"))localStorage.setItem("bp.ui.preferences",JSON.stringify({theme:"light",vlibras:false}));});
    await ctx.route("https://vlibras.gov.br/app/vlibras-plugin.js",r=>r.fulfill({contentType:"application/javascript",body:mock}));
    await ctx.route("https://*.supabase.co/**",r=>{throw Error("Consulta remota inesperada");});
    await ctx.route("https://*.tile.openstreetmap.org/**",r=>r.abort());
@@ -98,6 +98,9 @@ async function login(page,email){
      assert.equal(await trigger.evaluate(e=>e===document.activeElement),true);
      assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),"dark");
      await layout(page,"home ampliada "+width);
+     await page.reload();
+     await page.waitForFunction(()=>document.querySelector("#real-screen h1")&&document.documentElement.dataset.theme==="dark");
+     assert.equal(await page.evaluate(()=>document.documentElement.style.getPropertyValue("--user-text-scale")),"1.35");
      if([390,1366].includes(width))await runAxe(page,"home contraste "+width);
      await page.screenshot({path:path.join(dir,"home-contraste-"+width+".png"),fullPage:true});
      await trigger.click();await dialog.getByRole("button",{name:"Restaurar preferências"}).click();
@@ -135,6 +138,7 @@ async function login(page,email){
    await v.waitForFunction(()=>!!window.VLibrasWidget?.initBtn?.isConnected,undefined,{timeout:18000});
    const state=await v.evaluate(()=>({connected:window.VLibrasWidget.initBtn.isConnected,rect:window.VLibrasWidget.initBtn.getBoundingClientRect().toJSON()}));
    assert.ok(state.connected&&state.rect.width>0&&state.rect.right<=391);
+   await v.locator("#bp-libras-fallback").waitFor({state:"hidden"});
    console.log("VLibras official button loaded:",JSON.stringify(state));
  }catch(e){console.log("VLibras external service not confirmed in CI:",e.message.split("\n")[0]);}
  await vendor.close();
