@@ -8,6 +8,7 @@ import "./store.js";
 import "./remote-store.js";
 import "./auth.js";
 import "./pet-matching.js";
+import "./local-account-domain.js";
 import "./local-preview.js";
 import "./drafts.js";
 import "./permissions.js";

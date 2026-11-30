@@ -1,0 +1,108 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const { webcrypto } = require("node:crypto");
+const read = name => fs.readFileSync(path.join(__dirname,"..","src",name),"utf8");
+const source=read("local-preview.js").replaceAll("import.meta.env.MODE",'"presentation"')
+  .replaceAll("import.meta.env.VITE_BUSCAPET_LOCAL_PREVIEW",'"true"')
+  .replaceAll("import.meta.url",'"https://buscapet.test/src/local-preview.js"');
+function storage(){const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};}
+async function boot(localStorage=storage()){
+  const {possibleMatches}=await import("../src/pet-matching.js");
+  const window={BPSupabase:{configured:false},BPMatch:{possibleMatches}};
+  const context=vm.createContext({window,localStorage,sessionStorage:storage(),crypto:webcrypto,TextEncoder,URL,Blob,structuredClone});
+  vm.runInContext(read("local-account-domain.js"),context);
+  vm.runInContext(source,context);
+  return {A:window.BPAuth,D:window.BPRemoteStore,domain:window.BPAccountDomain,localStorage,read:()=>JSON.parse(localStorage.getItem("bp.modern-preview.v1"))};
+}
+const password="ContaLocalQA123";
+const signup=async(A,email,name="Pessoa Teste")=>A.signUp({name,email,password,passwordConfirmation:password,acceptTerms:true,acceptPrivacy:true});
+const login=(A,email)=>A.signIn(email,password);
+const seed="20000000-0000-4000-8000-000000000001";
+
+test("favoritos isolados por conta, idempotentes e filtrados por visibilidade",async()=>{
+  const {A,D,localStorage}=await boot();
+  await assert.rejects(D.listFavorites(),/Entre/);
+  await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+  await D.setFavorite(seed,true); await D.setFavorite(seed,true);
+  assert.deepEqual(Array.from(await D.listFavoriteIds()),[seed]);
+  assert.equal((await D.listFavorites()).length,1);
+  await assert.rejects(D.setFavorite("inexistente",true),/Alerta público/);
+  await A.signOut();await A.signIn("admin@buscapet.test","BuscaPet@2026");
+  assert.equal((await D.listFavoriteIds()).length,0);
+  await D.localAdminAction("occurrence",seed,"hide","Revisão de teste da publicação.");
+  await A.signOut();await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+  assert.equal((await D.listFavorites()).length,0);
+  await D.setFavorite(seed,false);
+  const next=await boot(localStorage);await next.A.signIn("tutor@buscapet.test","BuscaPet@2026");
+  assert.equal((await next.D.listFavoriteIds()).length,0);
+});
+test("perfil privado, validação, foto e migração de dados existentes",async()=>{
+  const {A,D,localStorage}=await boot();
+  await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+  assert.equal((await D.listOwnPets()).length,3);
+  const avatar="data:image/jpeg;base64,AAAA";
+  await D.saveOwnPersonalProfile({name:"Tutor Atualizado",phone:"(67) 99999-1234",contactPreference:"whatsapp",avatar});
+  assert.equal(A.getCurrentUser().name,"Tutor Atualizado");
+  assert.equal((await D.getOwnPersonalProfile()).phone,"67999991234");
+  await assert.rejects(D.saveOwnPersonalProfile({name:"Teste",phone:"123",contactPreference:"whatsapp"}),/telefone/);
+  await assert.rejects(D.saveOwnPersonalProfile({name:"Teste",contactPreference:"none",avatar:"javascript:alert(1)"}),/Foto/);
+  await assert.rejects(D.saveOwnPersonalProfile({name:"Teste",contactPreference:"whatsapp"}),/telefone/);
+  const next=await boot(localStorage);await next.A.signIn("tutor@buscapet.test","BuscaPet@2026");
+  assert.equal((await next.D.getOwnPersonalProfile()).avatar,avatar);
+  await next.D.saveOwnPersonalProfile({name:"Tutor Atualizado",phone:"",contactPreference:"none",avatar:""});
+  assert.equal((await next.D.getOwnPersonalProfile()).avatar,"");
+  await next.A.signOut();await next.A.signIn("admin@buscapet.test","BuscaPet@2026");
+  assert.equal((await next.D.getOwnPersonalProfile()).phone,"");
+  assert.equal((await next.D.getOwnPersonalProfile()).canDelete,false);
+  await assert.rejects(next.D.deleteOwnAccount("BuscaPet@2026",true),/demonstração/);
+});
+test("exclusão confirmada remove dados dependentes e mantém outra conta",async()=>{
+  const {A,D,read}=await boot();
+  const a=await signup(A,"a@exemplo.test");
+  const b=await signup(A,"b@exemplo.test");
+  await login(A,"a@exemplo.test");
+  await D.saveOwnPersonalProfile({name:"Pessoa A",phone:"",contactPreference:"none"});
+  const pet=await D.createPet({name:"Rex",species:"dog"});
+  await D.savePetCard(pet.id,{microchip:"QA"});
+  await D.createCareEvent({pet_id:pet.id,title:"Consulta",date:"2027-01-01",category:"vet"});
+  const occ=await D.createOccurrence({pet_id:pet.id,type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",description:"Alerta de teste"});
+  await D.saveOccurrencePublicLocation(occ.id,{latitude:-20.4,longitude:-54.6});
+  await D.setFavorite(seed,true);
+  await A.signOut();await login(A,"b@exemplo.test");
+  const otherPet=await D.createPet({name:"Luna",species:"cat"});
+  const sighting=await D.createSighting({occurrence_id:occ.id,description:"Vi um animal semelhante"});
+  await D.saveSightingPublicLocation(sighting.id,{latitude:-20.4,longitude:-54.6});
+  await D.reportOccurrence(occ.id,"other","Verificar informação do alerta.");
+  await D.setFavorite(occ.id,true);
+  await A.signOut();await login(A,"a@exemplo.test");
+  await assert.rejects(D.deleteOwnAccount(password,false),/Confirme/);
+  await assert.rejects(D.deleteOwnAccount("errada",true),/Senha incorreta/);
+  assert.equal((await D.listOwnPets()).length,1);
+  const result=await D.deleteOwnAccount(password,true);
+  assert.equal(result.deleted,true);assert.equal(A.getSession(),null);
+  const data=read();
+  assert.ok(!data.accounts.some(r=>r.id===a.id));
+  assert.ok(data.accounts.some(r=>r.id===b.id));
+  assert.ok(!data.personalProfiles.some(r=>r.owner_id===a.id));
+  assert.ok(!data.pets.some(r=>r.id===pet.id));
+  assert.ok(!data.occurrences.some(r=>r.id===occ.id));
+  assert.ok(!data.occurrencePoints.some(r=>r.occurrence_id===occ.id));
+  assert.ok(!data.sightings.some(r=>r.id===sighting.id));
+  assert.ok(!data.sightingPoints.some(r=>r.sighting_id===sighting.id));
+  assert.ok(!data.reports.some(r=>r.occurrence_id===occ.id));
+  assert.ok(!data.petCards.some(r=>r.pet_id===pet.id));
+  assert.ok(!data.careEvents.some(r=>r.pet_id===pet.id));
+  assert.ok(!data.favorites.some(r=>r.owner_id===a.id||r.occurrence_id===occ.id));
+  await assert.rejects(login(A,"a@exemplo.test"),/inválidos/);
+  await login(A,"b@exemplo.test");assert.equal((await D.listOwnPets())[0].id,otherPet.id);
+  assert.equal((await D.listFavorites()).length,0);
+  assert.equal((await D.listPublicOccurrences()).length,3);
+});
+test("recompensas em centavos e valores inválidos",async()=>{
+  const {rewardLabel}=await import("../src/account-views.js");
+  assert.match(rewardLabel(125050),/1\.250,50/);
+  for(const value of [0,-1,NaN,Infinity,1.5,"100",100000001])assert.equal(rewardLabel(value),"");
+});

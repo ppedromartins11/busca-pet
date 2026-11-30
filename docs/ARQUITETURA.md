@@ -1,5 +1,12 @@
 # Arquitetura do BuscaPet — estado publicado em 24/11/2026
 
+## Revisão incremental de 30/11/2026
+
+`local-account-domain.js` concentra regras de perfil, favoritos e remoção de vínculos, sem acessar DOM ou armazenamento. `account-views.js` apresenta perfil, recompensa e cartões; `alert-photo-loader.js` gerencia carregamento de capas e observadores de navegação. A camada `local-preview.js` continua responsável pela persistência e sessão. `real-app.js` integra os módulos e eventos. A separação é incremental, não uma reescrita total; ainda há módulos legados e dependências globais.
+
+A exclusão de conta registrada faz uma única gravação dos registros JSON relacionados. A exclusão de blobs do IndexedDB ocorre depois, com fila de tentativa posterior em caso de falha. Isso não é uma transação ACID entre os dois mecanismos de armazenamento. Fotos de perfil são JPEG de 256 × 256, limitadas a 160.000 caracteres no estado local; permanecem privadas no perfil. Favoritos vinculam identificadores de conta e ocorrência e consultam apenas alertas públicos. Consulte [a revisão de 30/11](REVISAO_ACADEMICA_2026-11-30.md). O texto abaixo documenta a baseline de 24/11.
+
+
 Este é o estado da **versão acadêmica do Projeto Integrador II**, servida em `https://busca-pet-delta.vercel.app/`. A baseline funcional é `2507a68`. A descrição histórica da Sprint 2 permanece integralmente no anexo abaixo, mas não descreve a implantação usada na apresentação.
 
 ## Visão de implantação efetiva

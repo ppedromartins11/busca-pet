@@ -10,7 +10,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
   const SAMPLE_TUTOR = { id: USER_ID, name: "Tutor BuscaPet", email: "tutor@buscapet.test", role: "tutor", status: "active" };
   const SAMPLE_ADMIN = { id: ADMIN_ID, name: "Administrador BuscaPet", email: "admin@buscapet.test", role: "admin", status: "active" };
   const listeners = new Set();
-  const initial = () => ({ pets: [], occurrences: [], sightings: [], petPhotos: [], occurrencePhotos: [], occurrencePoints: [], sightingPoints: [], reports: [], adminHistory: [], tutorStatus: "active", accounts: [], businesses: [], petCards: [], careEvents: [] });
+  const initial = () => ({ pets: [], occurrences: [], sightings: [], petPhotos: [], occurrencePhotos: [], occurrencePoints: [], sightingPoints: [], reports: [], adminHistory: [], tutorStatus: "active", accounts: [], businesses: [], petCards: [], careEvents: [], personalProfiles: [], favorites: [], pendingPhotoCleanup: [] });
   // Exemplos fictícios da apresentação. Todos os dados continuam apenas neste navegador.
   const demoPhotos = Object.freeze({
     "example/hex.png": new URL("../assets/hex.png", import.meta.url).href,
@@ -187,6 +187,10 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
   };
   const copy = (row) => row == null ? null : structuredClone(row);
   const currentRole = () => sessionStorage.getItem(SESSION);
+  const domain = () => window.BPAccountDomain;
+  const personal = (data, id) => data.personalProfiles.find(row => row.owner_id === id) || {};
+  const isDemo = id => id === USER_ID || id === ADMIN_ID;
+  const profileName = (account) => personal(read(), account.id).name || account.name;
   const currentId = () => sessionStorage.getItem(SESSION_ID) || USER_ID;
   const getRegistered = (email) => read().accounts.find((a) => a.email === String(email || "").trim().toLowerCase()) || null;
   const findAccount = (email) => {
@@ -353,7 +357,10 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
   const photoDb = () => new Promise((resolve, reject) => {
     const request = indexedDB.open("bp.modern-preview.photos", 1);
     request.onupgradeneeded = () => request.result.createObjectStore("photos");
-    request.onsuccess = () => resolve(request.result);
+    let result;
+        request.onsuccess = () => { result = request.result; };
+        transaction.oncomplete = () => resolve(result);
+        transaction.onabort = () => reject(Error("Operação de fotografia cancelada."));
     request.onerror = () => reject(Error("Fotografias locais indisponíveis neste navegador."));
   });
   const photoOperation = async (mode, action) => {
@@ -399,15 +406,15 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     ready: Promise.resolve(),
     getSession: () => currentRole() ? { userId: currentRole() === "admin" ? ADMIN_ID : currentId() } : null,
     getCurrentUser: () => {
-      if (currentRole() === "admin") return { ...SAMPLE_ADMIN, roles: ["administrador", "tutor"], activeRole: "administrador", emailVerified: false };
+      if (currentRole() === "admin") return { ...SAMPLE_ADMIN, name: profileName(SAMPLE_ADMIN), roles: ["administrador", "tutor"], activeRole: "administrador", emailVerified: false };
       if (currentRole() === "partner") {
         const a = currentPartner();
-        return a ? { id: a.id, name: a.name, email: a.email, status: a.status,
+        return a ? { id: a.id, name: profileName(a), email: a.email, status: a.status,
           emailVerified: false, roles: ["parceiro", "tutor"], activeRole: "parceiro" } : null;
       }
       if (currentRole() !== "tutor") return null;
       const a = currentTutor();
-      return a ? { id: a.id, name: a.name, email: a.email, status: a.status,
+      return a ? { id: a.id, name: profileName(a), email: a.email, status: a.status,
         emailVerified: false, roles: ["tutor"], activeRole: "tutor" } : null;
     },
     getActiveRole: () => currentRole() === "admin" ? "administrador" : currentRole() === "tutor" ? "tutor" : currentRole() === "partner" ? "parceiro" : null,
@@ -427,6 +434,61 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
   };
   const store = {
 
+    async getOwnPersonalProfile() {
+      const id=requireSession(), data=read();
+      const a=auth.getCurrentUser();
+      const p=personal(data,id);
+      return {name:p.name || a.name, phone:p.phone || "", contactPreference:p.contactPreference || "none", avatar:p.avatar || "", canDelete:!isDemo(id)};
+    },
+    async saveOwnPersonalProfile(input) {
+      const id=requireSession(), data=read();
+      const patch=domain().normalizeProfile(input,personal(data,id));
+      data.personalProfiles=data.personalProfiles.filter(row=>row.owner_id!==id);
+      data.personalProfiles.push({owner_id:id,...patch});
+      const account=data.accounts.find(row=>row.id===id);
+      if(account)account.name=patch.name;
+      write(data);
+      return copy(patch);
+    },
+    async listFavoriteIds() { return domain().favoriteIds(read(),requireSession()); },
+    async listFavorites() {
+      const id=requireSession(), data=read(), ids=new Set(domain().favoriteIds(data,id));
+      return copy(data.occurrences.filter(row=>ids.has(row.id)).sort((a,b)=>b.created_at.localeCompare(a.created_at)));
+    },
+    async setFavorite(id,saved) {
+      const owner=requireSession(),data=read();
+      const result=domain().setFavorite(data,owner,id,saved);
+      write(data); return result;
+    },
+    async deleteOwnAccount(password,confirmed) {
+      const id=requireSession();
+      if(isDemo(id))throw Error("As contas de demonstração não podem ser excluídas.");
+      if(confirmed!==true)throw Error("Confirme a exclusão definitiva.");
+      const account=found(read().accounts.find(row=>row.id===id),"Conta");
+      if(typeof password!=="string" || await derive(password,account.salt)!==account.passwordHash)throw Error("Senha incorreta.");
+      if(requireSession()!==id)throw Error("A sessão foi alterada.");
+      const data=read();
+      const current=found(data.accounts.find(row=>row.id===id),"Conta");
+      if(current.passwordHash!==account.passwordHash)throw Error("A senha foi alterada. Tente novamente.");
+      const paths=domain().removeAccount(data,id);
+      data.pendingPhotoCleanup=[...new Set([...data.pendingPhotoCleanup,...paths])];
+      write(data);
+      if(sessionStorage.getItem(RESET_ID)===id)sessionStorage.removeItem(RESET_ID);
+      sessionStorage.removeItem("bp.real.returnTo");
+      window.BPDrafts?.clearUser(id);
+      await auth.signOut();
+      // IndexedDB e localStorage não compartilham transação; mantenha fila para retentar.
+      let pending=0;
+      for(const path of paths){
+        try{
+          await photoOperation("readwrite", store=>store.delete(path));
+          const latest=read();
+          latest.pendingPhotoCleanup=latest.pendingPhotoCleanup.filter(value=>value!==path);
+          write(latest);
+        }catch{pending++;}
+      }
+      return {deleted:true,pending};
+    },
     async getOwnBusiness() {
       const id = requirePartner();
       return copy(read().businesses.find((item) => item.owner_id === id) || null);
@@ -713,7 +775,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     async localAdminSnapshot() {
       requireAdmin();
       const data = read();
-      return copy({ users: [{ ...SAMPLE_TUTOR, status: data.tutorStatus, test_record: true }, ...data.accounts.map((a) => ({ id: a.id, name: a.name, email: a.email, status: a.status, test_record: true }))], pets: data.pets, occurrences: data.occurrences, reports: data.reports, history: data.adminHistory, sightings: data.sightings, businesses: data.businesses });
+      return copy({ users: [{ ...SAMPLE_TUTOR, name: profileName(SAMPLE_TUTOR), status: data.tutorStatus, test_record: true }, ...data.accounts.map((a) => ({ id: a.id, name: profileName(a), email: a.email, status: a.status, test_record: true }))], pets: data.pets, occurrences: data.occurrences, reports: data.reports, history: data.adminHistory, sightings: data.sightings, businesses: data.businesses });
     },
     async localAdminAction(kind, id, decision, reason) {
       requireAdmin();
@@ -756,9 +818,19 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       return copy({ row, entry });
     },
   };
+  async function retryPhotoCleanup() {
+    for(const path of read().pendingPhotoCleanup) {
+      try {
+        const latest=read();
+        if([...latest.petPhotos,...latest.occurrencePhotos].some(row=>row.storage_path===path))continue;
+        await photoOperation("readwrite",store=>store.delete(path));
+        const data=read();data.pendingPhotoCleanup=data.pendingPhotoCleanup.filter(value=>value!==path);write(data);
+      }catch{ /* Keep the path for the next visit. */ }
+    }
+  }
   window.BPAuth = auth;
   window.BPRemoteStore = Object.freeze(store);
-  window.BPLocalPreview = Object.freeze({ active: true, enter(role = "tutor") {
+  window.BPLocalPreview = Object.freeze({ active: true, retryPhotoCleanup, enter(role = "tutor") {
     if (!["tutor", "admin"].includes(role)) throw Error("Perfil inválido.");
     if (role === "tutor" && read().tutorStatus !== "active") throw Error("Esta conta de tutor está desativada.");
     sessionStorage.setItem(SESSION, role);

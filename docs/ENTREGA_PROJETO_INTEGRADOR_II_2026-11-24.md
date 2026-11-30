@@ -1,5 +1,8 @@
 # BuscaPet — dossiê acadêmico da entrega do Projeto Integrador II
 
+> **Histórico de 24/11/2026:** este dossiê conserva a baseline anterior. A revisão acadêmica de 30/11, com favoritos, perfil, exclusão individual, recompensas e refatoração incremental, está em [REVISAO_ACADEMICA_2026-11-30.md](REVISAO_ACADEMICA_2026-11-30.md). Não use o SHA histórico como evidência da publicação nova.
+
+
 **Curso:** Análise e Desenvolvimento de Sistemas (ADS)  
 **Disciplina avaliadora:** Projeto Integrador II  
 **Professor avaliador informado:** Odirley Franco de Oliveira  

@@ -1,5 +1,10 @@
 # Testes do BuscaPet — entrega do Projeto Integrador II
 
+## Verificação da revisão de 30/11/2026
+
+Novos testes: `tests/presentation-personal-account.test.cjs` (isolamento e idempotência de favoritos, perfil, validações, exclusão em cascata e recompensa) e extensão de `tests/presentation-homologation.browser.cjs` (fluxos de perfil, fotografia, favoritos, recompensa, exclusão e layouts nas quatro larguras). Execute `npm run check`, `npm test`, `npm run build:presentation` e a homologação Chromium. As evidências da execução desta revisão são registradas nos checks do Pull Request e na seção de homologação da [revisão acadêmica](REVISAO_ACADEMICA_2026-11-30.md). Os resultados a seguir são históricos da baseline de 24/11.
+
+
 **Referência atual:** 24/11/2026 · **baseline funcional:** `2507a68` · **frontend em produção:** Vite `presentation`.
 
 Os resultados de 30 ou 38 testes do protótipo v0.5, registrados anteriormente, **não são a métrica da versão apresentada**. O histórico integral permanece ao final.

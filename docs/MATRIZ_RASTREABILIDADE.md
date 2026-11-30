@@ -1,5 +1,10 @@
 # Matriz de rastreabilidade — versão de apresentação do BuscaPet
 
+## Complemento de 30/11/2026 — melhorias do produto
+
+Sem modificar os enunciados acadêmicos herdados, acrescentam-se critérios complementares de aceite: favoritos únicos por conta e alerta público; atualização e remoção de foto de perfil com validação; exclusão da conta cadastrada mediante senha e confirmação, mantendo outras contas; recompensas formatadas em reais quando informadas; preservação dos fluxos e das larguras testadas. Evidência: `src/local-account-domain.js`, `src/account-views.js`, `src/alert-photo-loader.js`, `tests/presentation-personal-account.test.cjs` e `tests/presentation-homologation.browser.cjs`. Consulte [a revisão de 30/11](REVISAO_ACADEMICA_2026-11-30.md). A matriz abaixo conserva a baseline acadêmica de 24/11; RF15/RF16 e RNF08/RNF09 seguem sem enunciado na fonte.
+
+
 **Revisão:** 24/11/2026 · **Projeto Integrador II** · **baseline funcional publicada:** `2507a68`.
 
 A classificação abaixo se refere **exclusivamente à versão local publicada**. Os IDs RF01–RF14 e RNF01–RNF07 foram mantidos da matriz acadêmica anterior; seus enunciados originais foram respeitados. RF15/RF16 e RNF08/RNF09 **não possuem enunciado na fonte** e não foram inventados. Implementação remota com Supabase, migrations e RLS é uma evolução separada, **não homologada como parte desta apresentação**.

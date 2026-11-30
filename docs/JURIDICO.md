@@ -1,5 +1,10 @@
 # Aspectos jurídicos do BuscaPet
 
+## Complemento de privacidade — 30/11/2026
+
+Perfil pessoal, foto, telefone opcional, preferências e favoritos são armazenados neste navegador. O telefone do perfil não se torna contato público do alerta automaticamente. A exclusão da própria conta cadastrada exige confirmação e senha, remove seus registros relacionados e tenta limpar arquivos locais sem referências; falhas de limpeza são retentadas posteriormente. Contas de demonstração são preservadas; apagar todos os dados do dispositivo é uma operação separada. Não afirmar segurança real, exclusão de cópias externas ou conformidade jurídica integral.
+
+
 > **Referência histórica ou de evolução futura, não descrição da publicação atual do Projeto Integrador II.** Preserve estas informações como registro técnico da etapa em que foram escritas. Em 24/11/2026 o BuscaPet publicado utiliza armazenamento local no navegador; o dossiê vigente é [Entrega do Projeto Integrador II](ENTREGA_PROJETO_INTEGRADOR_II_2026-11-24.md), com [arquitetura atual](ARQUITETURA.md), [matriz](MATRIZ_RASTREABILIDADE.md) e [testes](TESTES.md). Não pressupor aplicação remota de migrations, segurança RLS homologada, serviços Cloudflare implantados ou testes de backend nesta versão.
 
 Material acadêmico, consultado em 25/09/2026. Não equivale a parecer jurídico nem a declaração de conformidade integral. Os textos em `BPLegal`, definidos em `src/legal.js`, descrevem esta demonstração local.
