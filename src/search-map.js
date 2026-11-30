@@ -1,3 +1,4 @@
+import { approximatePublicRegion } from "./public-region.js";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
@@ -102,36 +103,37 @@ export function createSearchMap(container, { onTilesError } = {}) {
 
 export const MAP_CATEGORY_META = categoryMeta;
 
-export function createPointPicker(container, { initial = null, center = null, onChange } = {}) {
+export function createPointPicker(container, { initial = null, center = null, onChange, localPresentation = false } = {}) {
   const map = L.map(container, { keyboard: true, scrollWheelZoom: true });
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     attribution: "© OpenStreetMap contributors", maxZoom: 19,
   }).addTo(map);
   const starting = initial || center;
-  map.setView(starting ? [starting.latitude, starting.longitude] : [-15.8, -51.9], starting ? 12 : 4);
+  map.setView(starting ? [starting.latitude, starting.longitude] : [-15.8, -51.9], initial ? 15 : starting ? 12 : 4);
   let marker = null;
   let circle = null;
   let currentPositionMarker = null;
   let currentPositionAccuracy = null;
   let destroyed = false;
 
-  const choose = ({ lat, lng }) => {
+  const choose = ({ lat, lng }, existing = false) => {
     if (destroyed) return;
     // Preserve the exact point while editing: rounding immediately made the marker jump
     // hundreds of meters. Only the public area is rounded and persisted.
     const chosenPosition = L.latLng(lat, lng);
-    const latitude = Number(chosenPosition.lat.toFixed(2));
-    const longitude = Number(chosenPosition.lng.toFixed(2));
-    const publicCenter = [latitude, longitude];
+    const point = existing
+      ? { latitude: lat, longitude: lng, radius_m: initial.radius_m || 900 }
+      : approximatePublicRegion(chosenPosition.lat, chosenPosition.wrap().lng, { localPresentation });
+    const publicCenter = [point.latitude, point.longitude];
     if (marker) marker.setLatLng(chosenPosition);
     else marker = L.marker(chosenPosition, { draggable: true, title: "Ponto escolhido nesta tela" })
       .addTo(map).on("dragend", () => choose(marker.getLatLng()));
-    if (circle) circle.setLatLng(publicCenter);
-    else circle = L.circle(publicCenter, { radius: 900, color: "#683bb4", fillOpacity: 0.12, interactive: false }).addTo(map);
-    onChange?.({ latitude, longitude, radius_m: 900 });
+    if (circle) { circle.setLatLng(publicCenter); circle.setRadius(point.radius_m); }
+    else circle = L.circle(publicCenter, { radius: point.radius_m, color: "#683bb4", fillOpacity: 0.12, interactive: false }).addTo(map);
+    onChange?.(point, { existing });
   };
   map.on("click", (event) => choose(event.latlng));
-  if (initial) choose({ lat: initial.latitude, lng: initial.longitude });
+  if (initial) choose({ lat: initial.latitude, lng: initial.longitude }, true);
 
   return {
     invalidateSize() { if (!destroyed) map.invalidateSize({ pan: false }); },
