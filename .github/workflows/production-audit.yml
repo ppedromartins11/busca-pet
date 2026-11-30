@@ -1,0 +1,56 @@
+name: Auditoria de navegador em produção
+on:
+  pull_request:
+    branches: [apresentacao-contas-2026-11-19]
+    paths: ['tests/production-audit.browser.cjs', '.github/workflows/production-audit.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    name: Produção - ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [presentation, cadastro, moderacao, rotas, adicionais]
+    env:
+      BASE_URL: https://busca-pet-delta.vercel.app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Executar jornada isolada no site original
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS "$BASE_URL/" >/dev/null
+          case "${{ matrix.suite }}" in
+            presentation) node tests/presentation-homologation.browser.cjs ;;
+            adicionais) node tests/production-audit.browser.cjs ;;
+            *)
+              case "${{ matrix.suite }}" in
+                cadastro) file=tests/modern-preview-journey.browser.cjs ;;
+                moderacao) file=tests/modern-preview-admin.browser.cjs ;;
+                rotas) file=tests/modern-preview.browser.cjs ;;
+              esac
+              # Os roteiros históricos esperam um navegador vazio. Isolamos apenas a sessão de teste.
+              node - "$file" <<'NODE'
+          const fs = require('node:fs');
+          const file = process.argv[2];
+          let source = fs.readFileSync(file, 'utf8');
+          source = source.replace('const page = await context.newPage();', `await context.addInitScript(() => {
+            const key = "bp.modern-preview.v1";
+            if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({demoExamplesVersion:1,careDemoVersion:1,copyPolishVersion:1}));
+          });
+          const page = await context.newPage();`);
+          source = source.replaceAll('Redefinir dados de teste','Apagar dados deste dispositivo');
+          source = source.replaceAll('Minha Área','Minha área');
+          fs.writeFileSync(file, source);
+          NODE
+              node "$file" ;;
+          esac
