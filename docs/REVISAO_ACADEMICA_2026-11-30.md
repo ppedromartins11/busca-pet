@@ -42,3 +42,7 @@ Vercel utiliza `npm run build:presentation`. Supabase permanece desativado no bu
 - [Matriz de rastreabilidade](MATRIZ_RASTREABILIDADE.md)
 - [Roteiro](ROTEIRO_APRESENTACAO_ATUAL.md)
 - [Dossiê anterior](ENTREGA_PROJETO_INTEGRADOR_II_2026-11-24.md)
+
+## Complemento de acessibilidade
+
+A revisão de layout mantém a identidade e o armazenamento local, acrescenta VLibras sempre disponível (tradutor fechado) e aprimora foco, navegação e responsividade. Consulte [auditoria de acessibilidade](AUDITORIA_ACESSIBILIDADE_2026-11-30.md).
