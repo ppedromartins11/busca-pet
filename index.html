@@ -25,7 +25,7 @@
           if (preferences.links) document.documentElement.dataset.links = "highlighted";
           if (preferences.focus) document.documentElement.dataset.focus = "enhanced";
           if (preferences.reduceMotion) document.documentElement.dataset.motion = "reduced";
-          if (Number.isFinite(preferences.textScale)) document.documentElement.style.setProperty("--user-text-scale", String(Math.min(1.35, Math.max(.9, preferences.textScale))));
+          if (Number.isFinite(preferences.textScale)) document.documentElement.style.setProperty("--user-text-scale", String(preferences.textScale));
         } catch { document.documentElement.dataset.theme = "light"; }
       })();
     </script>

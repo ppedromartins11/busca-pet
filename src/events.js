@@ -14,13 +14,6 @@
   const responsiveQuery = window.matchMedia?.("(min-width: 1024px)");
 
   app.mount();
-  document.querySelector(".skip-link")?.addEventListener("click", event => {
-    event.preventDefault();
-    const target=document.querySelector("#real-screen h1") || root.querySelector("h1") || root;
-    target.tabIndex=-1;
-    target.focus({preventScroll:true});
-    target.scrollIntoView({block:"start",behavior:"instant"});
-  });
   window.addEventListener("hashchange", app.render);
   if (app.onStorage) window.addEventListener("storage", app.onStorage);
   document.addEventListener("click", app.onClick);

@@ -123,7 +123,3 @@ Com Vite conectado já iniciado e Chrome/Edge disponível, `npm.cmd run test:bro
 Veja [DEMO_HOMOLOGACAO.md](docs/DEMO_HOMOLOGACAO.md), [ARQUITETURA.md](docs/ARQUITETURA.md), [HOMOLOGACAO_MIGRATION.md](docs/HOMOLOGACAO_MIGRATION.md) e [SPRINT2_2_INGRESS.md](docs/SPRINT2_2_INGRESS.md). Parte da documentação anterior descreve o estado histórico da Sprint 2; confirme sempre a data dos relatórios antes de tratar resultados antigos como atuais.
 
 O estado acadêmico atual, resultados e limites estão em [VERIFICACAO_ACADEMICA_2026-11-16.md](docs/VERIFICACAO_ACADEMICA_2026-11-16.md), com a [matriz de rastreabilidade](docs/MATRIZ_RASTREABILIDADE.md). [FINALIZACAO_MVP_20261021.md](docs/FINALIZACAO_MVP_20261021.md) permanece como registro histórico.
-
-### Acessibilidade e layout — revisão de 30/11/2026
-
-VLibras oficial carregado automaticamente na lateral direita, fechado até interação. Preferências visuais, navegação por teclado e persistência local preservadas. Consulte a [auditoria de acessibilidade e responsividade](docs/AUDITORIA_ACESSIBILIDADE_2026-11-30.md).

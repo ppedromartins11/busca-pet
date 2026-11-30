@@ -150,11 +150,9 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   function mount() {
     document.body.classList.add("bp-real-app");
     root.classList.add("real-app");
-    root.setAttribute("role","presentation");
-    root.removeAttribute("tabindex");
     root.classList.toggle("local-preview", localPreview);
     if(localPreview) void window.BPLocalPreview.retryPhotoCleanup().catch(()=>{});
-    root.innerHTML = `<header class="app-header" role="banner"><a class="logo" href="#home" aria-label="BuscaPet, início">${icon("paw")}<span class="wordmark">Busca<strong>Pet</strong></span></a><nav class="main-nav" aria-label="Navegação principal" id="real-nav"></nav><div class="header-actions" id="real-header-actions"></div><button class="menu-toggle" type="button" aria-controls="real-mobile-nav" aria-expanded="false" aria-label="Abrir menu"><span aria-hidden="true">☰</span><span>Menu</span></button><nav class="mobile-nav" id="real-mobile-nav" aria-label="Menu móvel" hidden></nav></header>${localPreview ? "" : '<div class="demo-strip"><span>Ambiente de homologação · use somente dados e imagens autorizados</span></div>'}<div id="real-toast" class="toast" role="status" aria-live="polite"></div><section id="real-screen" class="screen current" role="main" tabindex="-1" aria-live="off"></section><dialog id="real-dialog" class="dialog"></dialog>`;
+    root.innerHTML = `<header class="app-header"><a class="logo" href="#home" aria-label="BuscaPet, início">${icon("paw")}<span class="wordmark">Busca<strong>Pet</strong></span></a><nav class="main-nav" aria-label="Navegação principal" id="real-nav"></nav><div class="header-actions" id="real-header-actions"></div><button class="menu-toggle" type="button" aria-controls="real-mobile-nav" aria-expanded="false" aria-label="Abrir menu"><span aria-hidden="true">☰</span><span>Menu</span></button><nav class="mobile-nav" id="real-mobile-nav" aria-label="Menu móvel" hidden></nav></header>${localPreview ? "" : '<div class="demo-strip"><span>Ambiente de homologação · use somente dados e imagens autorizados</span></div>'}<div id="real-toast" class="toast" role="status" aria-live="polite"></div><section id="real-screen" class="screen current" aria-live="off"></section><dialog id="real-dialog" class="dialog"></dialog>`;
     document.querySelector("#real-dialog").addEventListener("close", () => lastDialogFocus?.focus());
     window.matchMedia("(min-width: 1200px)").addEventListener("change", (event) => { if (event.matches) closeMobileMenu(); });
   }
@@ -1465,7 +1463,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       services: ["Rede de apoio", "Não há parceiros ou serviços cadastrados para divulgação neste ambiente. Compartilhe apenas informações públicas dos alertas e registre pistas pelo BuscaPet."],
       sobre: ["Sobre o BuscaPet", "O BuscaPet ajuda tutores e comunidades a organizar buscas, publicar alertas e compartilhar avistamentos com localização aproximada."],
       termos: ["Termos de Uso", "Utilize apenas dados e imagens que você tem autorização para divulgar. Não publique informações pessoais de terceiros e não use o BuscaPet para situações de emergência."],
-      privacidade: ["Privacidade", "O BuscaPet utiliza os dados cadastrados dos animais, alertas e avistamentos para organizar as buscas. O mapa exibe apenas regiões aproximadas autorizadas. As informações cadastradas ficam salvas neste navegador e não são sincronizadas com outros dispositivos. O VLibras oficial é carregado de um serviço externo; ao solicitar tradução, o texto selecionado pode ser processado por esse serviço."],
+      privacidade: ["Privacidade", "O BuscaPet utiliza os dados cadastrados dos animais, alertas e avistamentos para organizar as buscas. O mapa exibe apenas regiões aproximadas autorizadas. As informações cadastradas ficam salvas neste navegador e não são sincronizadas com outros dispositivos."],
     }[route];
     if (!content) return unavailable();
     setPage(shell(content[0], content[1], '<a class="btn secondary" href="#home">Voltar</a>', true), content[0]);

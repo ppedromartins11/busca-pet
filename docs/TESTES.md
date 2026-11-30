@@ -114,7 +114,3 @@ npm run test:browser
 A página inicial foi inspecionada em 1440×900 e 390×844, com cabeçalho, hero, filtros, cartões e navegação móvel preservados. O teste automatizado também valida a impressão sem controles e o foco por teclado após login.
 
 Ainda são recomendados testes com leitor de tela, navegador Safari/Firefox, teclado virtual, dispositivos físicos e falhas reais específicas de cada navegador. Testes locais não comprovam segurança, conformidade WCAG integral nem autorização de servidor.
-
-## Auditoria ampliada de acessibilidade e layout (30/11/2026)
-
-`tests/presentation-homologation.browser.cjs` agora cobre 12 resoluções de 320 a 3440 px; `tests/presentation-accessibility.browser.cjs` verifica oito tamanhos, teclado, ampliação até 135%, tema e contraste, integração VLibras simulada, fallback e disponibilidade do botão oficial. O axe-core é instalado somente no ambiente de CI e verifica regras selecionadas em telas representativas. Consulte [relatório e limites](AUDITORIA_ACESSIBILIDADE_2026-11-30.md).

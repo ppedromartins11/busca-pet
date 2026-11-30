@@ -66,7 +66,3 @@ Os metadados locais distinguem uma identidade de suas funções autorizadas. Tut
 ## Refatoração 0.5 — tratamento inalterado
 
 A refatoração não acrescenta coleta, compartilhamento, fornecedor ou finalidade. Chaves e conteúdo persistido permanecem compatíveis. O acesso ao armazenamento e as validações foram centralizados, mas continuam sendo controles locais de um protótipo, sem alterar as limitações jurídicas e técnicas já descritas.
-
-### Serviço externo de tradução
-
-O VLibras oficial é carregado automaticamente. Seu fornecedor pode receber informações técnicas da conexão e processar o texto selecionado quando o usuário solicita uma tradução. O BuscaPet não envia os registros locais em lote ao fornecedor. Evite selecionar dados pessoais sensíveis. O tradutor não constitui garantia integral de acessibilidade.

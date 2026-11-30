@@ -45,9 +45,8 @@ async function assertResponsive(page, route, width) {
   const browser = await chromium.launch({ headless: true, ...(chrome ? { executablePath: chrome } : {}) });
   const origin = new URL(base).origin;
   try {
-    for (const [width,height] of [[320,568],[360,640],[390,844],[430,932],[768,1024],[1024,768],[1280,720],[1366,768],[1440,900],[1920,1080],[2560,1440],[3440,1440]]) {
-      const context = await browser.newContext({ viewport: { width, height }, permissions: [] });
-      await context.route("https://vlibras.gov.br/**", route=>route.abort());
+    for (const width of [320, 390, 768, 1440]) {
+      const context = await browser.newContext({ viewport: { width, height: 900 }, permissions: [] });
       const page = await context.newPage();
       const exceptions = [];
       const remote = [];
@@ -66,7 +65,6 @@ async function assertResponsive(page, route, width) {
         }
         await page.goto(visit("home"));
         await page.locator("[data-occurrence-card]").first().waitFor();
-        await capture(page,"home",width);
         assert.equal(await page.locator("[data-occurrence-card]").count(), 3);
         assert.equal(await page.locator(".demo-context").count(), 0);
         assert.equal(await page.getByText("Ambiente de apresentação", { exact: false }).count(), 0);
@@ -92,7 +90,6 @@ async function assertResponsive(page, route, width) {
         await assertResponsive(page, "agenda", width);
         await assertResponsive(page, "favoritos", width);
         await assertResponsive(page, "minha-conta", width);
-        await capture(page,"minha-conta",width);
         await assertResponsive(page, "carteirinha/" + seeded.pet, width);
         await assertResponsive(page, "meus-animais", width);
         await assertResponsive(page, "publicar/lost", width);
@@ -138,7 +135,6 @@ async function assertResponsive(page, route, width) {
         await logIn(page, "admin@buscapet.test");
         await assertResponsive(page, "admin", width);
         await assertResponsive(page, "admin/empresas", width);
-        await capture(page,"admin-empresas",width);
         await assertResponsive(page, "novo-animal", width);
         await assertResponsive(page, "publicar/lost", width);
         await assertResponsive(page, "painel-tutor", width);
@@ -155,7 +151,6 @@ async function assertResponsive(page, route, width) {
     }
     // Perfil, foto, favoritos e exclusão com um navegador separado.
     const personalContext=await browser.newContext({viewport:{width:390,height:844}});
-    await personalContext.route("https://vlibras.gov.br/**", route=>route.abort());
     const personalPage=await personalContext.newPage();
     const personalErrors=[];
     personalPage.on("pageerror",error=>personalErrors.push(error.message));
@@ -220,7 +215,6 @@ async function assertResponsive(page, route, width) {
 
     // End-to-end commercial profile: registration, review and public visibility.
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-    await context.route("https://vlibras.gov.br/**", route=>route.abort());
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
