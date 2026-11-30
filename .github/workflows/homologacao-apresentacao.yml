@@ -58,6 +58,9 @@ jobs:
           done
           curl -fsS "http://127.0.0.1:5186/" >/dev/null
           node tests/presentation-homologation.browser.cjs
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$CHROME_PATH"
+          node tests/photo-moderation-regression.browser.cjs
 
       - name: Anexar capturas de tela de revisão
         if: always()
