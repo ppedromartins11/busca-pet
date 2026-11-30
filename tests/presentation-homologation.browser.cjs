@@ -39,6 +39,12 @@ async function assertResponsive(page, route, width) {
   assert.ok(documentWidth <= screenWidth + 1,
     "horizontal overflow at " + width + "px: " + route + " (" + documentWidth + " > " + screenWidth + ")");
   assert.equal(await page.locator(".app-header").count(), 1);
+  const visible = await page.locator("#real-screen").innerText();
+  assert.doesNotMatch(visible, /ambiente de apresenta[çc][ãa]o|nesta apresenta[çc][ãa]o|demonstra[çc][ãa]o|fict[íi]ci[oa]s?|prot[óo]tipo|contas? de avalia[çc][ãa]o|ambiente de homologa[çc][ãa]o/i,
+    "linguagem de teste visível na rota " + route);
+  const accessibilityLabels = await page.locator("#real-screen [alt], #real-screen [title], #real-screen [aria-label]").evaluateAll(elements => elements.flatMap(element => ["alt", "title", "aria-label"].map(attribute => element.getAttribute(attribute) || "")).join("\n"));
+  assert.doesNotMatch(accessibilityLabels, /fict[íi]ci[oa]s?|ilustrativ[oa]s?|demonstra[çc][ãa]o/i);
+
 }
 
 async function assertNavigation(page, width, admin = false) {
@@ -92,7 +98,7 @@ async function assertNavigation(page, width, admin = false) {
       await context.route("https://overpass-api.de/**", (route) => route.abort());
       try {
         for (const route of ["home", "services", "mapa", "cadastro-empresa",
-          "registro", "pet/" + seeded.lost, "cartaz/" + seeded.lost,
+          "registro", "esqueci-senha", "sobre", "termos", "privacidade", "pet/" + seeded.lost, "cartaz/" + seeded.lost,
           "semelhantes/" + seeded.lost]) {
           await assertResponsive(page, route, width);
         }
