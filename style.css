@@ -3358,3 +3358,66 @@ textarea.control {
 .bp-favorite { border:1px solid var(--line);cursor:pointer; }
 .bp-favorite-detail[aria-pressed="true"] .ui-icon { fill:currentColor; }
 .bp-favorite:focus-visible { outline:3px solid var(--purple);outline-offset:3px; }
+
+/* Revisão de layout e acessibilidade — sem alterar identidade visual. */
+:root {
+  --vlibras-btn-focus-visible-outline: 3px solid #fff;
+  --vlibras-btn-focus-visible-shadow: 0 0 0 5px #1351b4;
+}
+.bp-libras-fallback { position:fixed;z-index:36;right:max(4px,env(safe-area-inset-right));top:50%;transform:translateY(-50%); }
+.bp-libras-fallback a { display:grid;place-items:center;gap:1px;width:44px;min-height:44px;padding:4px;border-radius:8px;background:#1351b4;color:#fff;text-decoration:none;font-size:10px;font-weight:700;line-height:1.1; }
+.bp-libras-fallback svg { width:21px;height:21px; }
+.bp-real-app .app-header > .accessibility-trigger { position:static;flex:none;width:44px;height:44px;box-shadow:none; }
+.bp-real-app .main-nav { min-width:0; }
+.bp-real-app .main-nav > a { min-height:44px; }
+.bp-real-app .header-actions { flex-shrink:0;gap:12px; }
+.bp-real-app .page > *, .bp-real-app .detail-layout > *, .bp-real-app .browse-layout > * { min-width:0; }
+.bp-real-app .form input:not([type=checkbox]):not([type=radio]), .bp-real-app .form select, .bp-real-app .form textarea { max-width:100%;min-width:0; }
+.bp-real-app .actions { flex-wrap:wrap; }
+.bp-real-app .btn { white-space:normal;overflow-wrap:anywhere; }
+.bp-real-app .page-title h1 { overflow-wrap:anywhere; }
+.accessibility-panel fieldset { min-inline-size:0; }
+.accessibility-option span { min-width:0; }
+.accessibility-option input { flex:none; }
+[data-contrast] { --surface:var(--white);--surface-raised:var(--white);--warning-bg:var(--white);--success-bg:var(--white);--green:var(--ink);--amber:var(--ink);--danger:var(--ink); }
+[data-theme="dark"] .logo > .ui-icon, [data-theme="dark"] .admin-nav a.active, [data-theme="dark"] .mobile-actions .btn.primary { color: #20152d; }
+[data-theme="dark"][data-contrast] .logo > .ui-icon, [data-theme="dark"][data-contrast] .admin-nav a.active, [data-theme="dark"][data-contrast] .mobile-actions .btn.primary { color:#000; }
+[data-theme="dark"] .fav { background:var(--surface-raised);color:var(--purple); }
+[data-contrast] .primary:hover { color:var(--white); }
+[data-theme="dark"][data-contrast] .primary:hover { color:#000; }
+@media (min-width:1200px) {
+  .bp-real-app .app-header { height:auto;min-height:94px;gap:12px;padding:12px 32px; }
+  .bp-real-app .main-nav { flex:1 1 0;margin-left:8px;flex-wrap:wrap;justify-content:center;gap:4px; }
+  .bp-real-app .main-nav > a { gap:6px;padding:8px 9px; }
+  .bp-real-app .header-actions { margin-left:0; }
+  .bp-real-app .page:not(.narrow) { max-width:1440px; }
+  .bp-real-app .home-page { padding-top:32px; }
+}
+@media (min-width:1920px) {
+  .bp-real-app .app-header { max-width:1680px; }
+  .bp-real-app .page:not(.narrow) { max-width:1600px; }
+  .bp-real-app .home-page .browse-layout { grid-template-columns:240px minmax(0,1fr); }
+}
+@media (min-width:641px) and (max-width:1600px) {
+  .bp-real-app .page { padding-right:max(54px,env(safe-area-inset-right)); }
+}
+@media (max-width:640px) {
+  .bp-real-app .page { padding-inline:16px 52px; }
+  .bp-real-app .app-header { padding-inline:12px;gap:8px; }
+  .bp-real-app .app-header .logo { font-size:clamp(1.15rem,5vw,1.45rem);gap:6px; }
+  .bp-real-app .app-header .logo > .ui-icon { width:34px;height:34px;padding:7px;flex:none; }
+  .bp-real-app .app-header .menu-toggle { padding-inline:8px; }
+  .bp-real-app .home-hero .hero-copy { padding:24px 16px; }
+  .bp-real-app .home-page .browse-sidebar { padding:14px; }
+  .bp-real-app .file-picker-control { flex-wrap:wrap; }
+  .accessibility-panel { padding:16px; }
+  .bp-real-app .dashboard-summary-tutor > div { padding:10px; }
+}
+@media (max-width:360px) {
+  .bp-real-app .page { padding-left:12px; }
+  .bp-real-app .home-hero .hero-copy h1 { font-size:2rem; }
+  .bp-real-app .dashboard-summary-tutor { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+}
+@media print {
+  .bp-libras-fallback, #vlibras-widget, [vw], .accessibility-trigger { display:none!important; }
+}
