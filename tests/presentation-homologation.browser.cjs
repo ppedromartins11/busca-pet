@@ -88,6 +88,8 @@ async function assertResponsive(page, route, width) {
           undefined, { timeout: 12000 });
         await capture(page, "painel-tutor", width);
         await assertResponsive(page, "agenda", width);
+        await assertResponsive(page, "favoritos", width);
+        await assertResponsive(page, "minha-conta", width);
         await assertResponsive(page, "carteirinha/" + seeded.pet, width);
         await assertResponsive(page, "meus-animais", width);
         await assertResponsive(page, "publicar/lost", width);
@@ -147,6 +149,70 @@ async function assertResponsive(page, route, width) {
         await context.close();
       }
     }
+    // Perfil, foto, favoritos e exclusão com um navegador separado.
+    const personalContext=await browser.newContext({viewport:{width:390,height:844}});
+    const personalPage=await personalContext.newPage();
+    const personalErrors=[];
+    personalPage.on("pageerror",error=>personalErrors.push(error.message));
+    personalPage.on("dialog",dialog=>dialog.accept());
+    try {
+      await logIn(personalPage,"tutor@buscapet.test");
+      await personalPage.evaluate(id=>window.BPRemoteStore.updateOccurrence(id,{reward_cents:125050}),seeded.lost);
+      await personalPage.goto(visit("home"));
+      const card=personalPage.locator("[data-occurrence-card]").filter({has:personalPage.locator('[data-action="toggle-favorite"][data-id="'+seeded.lost+'"]')});
+      await card.locator(".bp-reward").waitFor();
+      assert.match(await card.locator(".bp-reward").innerText(),/1\.250,50/);
+      const favorite=card.locator('[data-action="toggle-favorite"]');
+      await favorite.click();await personalPage.waitForFunction(id=>document.querySelector('[data-action="toggle-favorite"][data-id="'+id+'"]')?.getAttribute("aria-pressed")==="true",seeded.lost);
+      await personalPage.goto(visit("favoritos"));
+      await personalPage.getByRole("heading",{name:"Meus favoritos",exact:true}).waitFor();
+      assert.equal(await personalPage.locator("[data-occurrence-card]").count(),1);
+      await personalPage.reload();
+      await personalPage.locator('[data-action="toggle-favorite"][aria-pressed="true"]').waitFor();
+      await personalPage.goto(visit("pet/"+seeded.lost));
+      await personalPage.locator(".bp-reward").waitFor();
+      assert.match(await personalPage.locator(".bp-reward").innerText(),/1\.250,50/);
+      await personalPage.locator('[data-action="toggle-favorite"]').click();
+      await personalPage.goto(visit("favoritos"));
+      await personalPage.getByRole("heading",{name:"Nenhum favorito"}).waitFor();
+      await personalPage.goto(visit("minha-conta"));
+      await personalPage.locator('[data-action="logout"]').click();
+      await personalPage.getByRole("heading",{name:"Entre no BuscaPet"}).waitFor();
+      const account=await personalPage.evaluate(async()=>window.BPAuth.signUp({name:"Pessoa de Teste",email:"perfil-qa@exemplo.test",password:"PerfilTeste123",passwordConfirmation:"PerfilTeste123",acceptTerms:true,acceptPrivacy:true}));
+      await personalPage.locator('#real-login [name="email"]').fill("perfil-qa@exemplo.test");
+      await personalPage.locator('#real-login [name="password"]').fill("PerfilTeste123");
+      await personalPage.locator('#real-login button[type="submit"]').click();
+      await personalPage.getByRole("heading",{name:"Minha área"}).waitFor();
+      await personalPage.goto(visit("minha-conta"));
+      const form=personalPage.locator("#real-local-profile-form");
+      await form.locator('[name="name"]').fill("Perfil Atualizado QA");
+      await form.locator('[name="phone"]').fill("(67) 99999-1234");
+      await form.locator('[name="contactPreference"]').selectOption("whatsapp");
+      await form.locator('[name="avatar"]').setInputFiles(path.join(__dirname,"..","assets","hex.png"));
+      await form.locator('button[type="submit"]').click();
+      await personalPage.locator(".bp-avatar img").waitFor();
+      assert.match(await personalPage.locator(".bp-profile-heading").innerText(),/Perfil Atualizado QA/);
+      await personalPage.reload();await personalPage.locator(".bp-avatar img").waitFor();
+      assert.equal(await form.locator('[name="phone"]').inputValue(),"67999991234");
+      await personalPage.evaluate(async()=>{const p=await window.BPRemoteStore.createPet({name:"QA Pet",species:"dog"});await window.BPRemoteStore.createOccurrence({pet_id:p.id,type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",description:"Alerta local do teste de conta"});});
+      const del=personalPage.locator("#real-delete-local-account");
+      await del.locator('[name="password"]').fill("errada");
+      await del.locator('[name="confirmDelete"]').check();
+      await del.locator('button[type="submit"]').click();
+      await personalPage.getByText("Senha incorreta.",{exact:true}).waitFor();
+      await del.locator('[name="password"]').fill("PerfilTeste123");
+      await del.locator('button[type="submit"]').click();
+      await personalPage.getByRole("heading",{name:"Entre no BuscaPet"}).waitFor();
+      const state=await personalPage.evaluate(()=>JSON.parse(localStorage.getItem("bp.modern-preview.v1")));
+      assert.ok(!state.accounts.some(a=>a.id===account.id));
+      assert.ok(!state.personalProfiles.some(p=>p.owner_id===account.id));
+      assert.ok(!state.pets.some(p=>p.owner_id===account.id));
+      assert.ok(!state.occurrences.some(p=>p.owner_id===account.id));
+      assert.equal(state.occurrences.length,3);
+      assert.deepEqual(personalErrors,[]);
+      console.log("Favorites, reward, personal profile, avatar and account deletion passed.");
+    } finally { await personalContext.close(); }
+
     // End-to-end commercial profile: registration, review and public visibility.
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const page = await context.newPage();
