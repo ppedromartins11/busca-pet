@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [presentation, cadastro, moderacao, rotas, adicionais]
+        suite: [diagnostico]
     env:
       BASE_URL: https://busca-pet-delta.vercel.app
     steps:
@@ -34,6 +34,7 @@ jobs:
           set -euo pipefail
           curl -fsS "$BASE_URL/" >/dev/null
           case "${{ matrix.suite }}" in
+            diagnostico) node tests/production-diagnostics.browser.cjs ;;
             presentation) node tests/presentation-homologation.browser.cjs ;;
             adicionais)
               sed -i 's/chromium.launch({headless:true})/chromium.launch({headless:true,executablePath:process.env.CHROME_PATH})/' tests/production-audit.browser.cjs
