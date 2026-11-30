@@ -123,7 +123,7 @@ export function createPointPicker(container, { initial = null, center = null, on
     const chosenPosition = L.latLng(lat, lng);
     const point = existing
       ? { latitude: lat, longitude: lng, radius_m: initial.radius_m || 900 }
-      : approximatePublicRegion(chosenPosition.lat, chosenPosition.lng, { localPresentation });
+      : approximatePublicRegion(chosenPosition.lat, chosenPosition.wrap().lng, { localPresentation });
     const publicCenter = [point.latitude, point.longitude];
     if (marker) marker.setLatLng(chosenPosition);
     else marker = L.marker(chosenPosition, { draggable: true, title: "Ponto escolhido nesta tela" })
