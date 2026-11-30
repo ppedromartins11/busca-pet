@@ -40,6 +40,10 @@ const base=process.env.BASE_URL;
    await f.locator('[name=description]').fill("Registro exclusivo de auditoria "+kind+" sem fotografia.");
    await f.locator('[name=rights]').check();
    if(kind==="lost"){
+     await ctx.setGeolocation({latitude:-20.4731,longitude:-54.6231,accuracy:25});
+     await f.getByRole("button",{name:"Usar minha localização atual"}).click();
+     await f.locator("#point-location-status").getByText(/Mapa centralizado na sua posição/).waitFor();
+     assert.match(await f.locator("#point-selection-status").innerText(),/Nenhuma região marcada/);
      await f.getByRole("button",{name:"Marcar centro do mapa"}).click();await f.locator('[name=location_consent]').check();
      await f.locator('[name=location_description]').fill("Praça central");
    }
@@ -48,6 +52,36 @@ const base=process.env.BASE_URL;
    const id=(await state()).occurrences.find(x=>x.description==="Registro exclusivo de auditoria "+kind+" sem fotografia.").id;
    if(kind==="lost")lostId=id;else foundId=id;
    await page.reload();await page.getByText("Registro exclusivo de auditoria "+kind+" sem fotografia.",{exact:true}).waitFor();
+  });
+  await run("localização do anúncio: coordenadas, recarga, mapa e edição",async()=>{
+   assert.ok(lostId);
+   const selected=()=>state().then(data=>data.occurrencePoints.find(p=>p.occurrence_id===lostId));
+   const point=await selected();
+   assert.ok(point);
+   assert.equal(point.latitude,-20.475);
+   assert.equal(point.longitude,-54.625);
+   assert.equal(point.radius_m,900);
+   const distance=Math.hypot((point.latitude+20.4731)*111320,(point.longitude+54.6231)*111320*Math.cos(20.4731*Math.PI/180));
+   assert.ok(distance<400);
+   console.log("LOCATION_RESULT",JSON.stringify({selected:[-20.4731,-54.6231],published:[point.latitude,point.longitude],distance_m:Math.round(distance),radius_m:point.radius_m}));
+   await route("mapa/"+lostId);
+   await page.locator("#map-results-status").getByText("1 ponto no mapa",{exact:true}).waitFor();
+   await page.locator(".bp-map-icon.last-known").waitFor();
+   assert.match(await page.locator("#map-text-points").innerText(),/Praça central/);
+   await page.locator("#map-city").fill("Campo Grande");
+   await page.locator("#map-region").fill("Centro");
+   await page.getByRole("button",{name:"Aplicar filtros"}).click();
+   await page.locator("#map-results-status").getByText("1 ponto no mapa",{exact:true}).waitFor();
+   await page.locator("#map-region").fill("Bairro inexistente de auditoria");
+   await page.getByRole("button",{name:"Aplicar filtros"}).click();
+   await page.locator("#map-results-status").getByText("0 pontos no mapa",{exact:true}).waitFor();
+   await route("editar/"+lostId);
+   const f=page.locator("#real-occurrence-form");
+   await f.locator("#point-selection-status").getByText(/Região publicada anteriormente/).waitFor();
+   await f.locator('[name=rights]').check();
+   await f.locator('button[type=submit]').click();await page.waitForURL("**/#pet/*");
+   await page.reload();await page.getByText("Registro exclusivo de auditoria lost sem fotografia.",{exact:true}).waitFor();
+   assert.deepEqual(await selected(),point);
   });
   await run("avistamento, revisão e mapa",async()=>{
    assert.ok(lostId);await route("avistamento/"+lostId);const f=page.locator("#real-sighting-form");
