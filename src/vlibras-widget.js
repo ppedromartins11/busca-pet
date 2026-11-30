@@ -37,6 +37,7 @@ function load() {
   script.addEventListener("error",fail,{once:true});
   script.addEventListener("load",()=>{
     // O script oficial inicializa sozinho. Não chamar o construtor duas vezes.
+    clearTimeout(timer);
     let ticks=0;
     const check=()=>{
       if(checkReady())return;
@@ -45,6 +46,7 @@ function load() {
     };
     check();
   },{once:true});
+  timer=setTimeout(fail,20000);
   document.head.append(script);
 }
 export function mountVLibras() {

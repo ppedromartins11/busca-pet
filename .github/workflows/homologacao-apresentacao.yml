@@ -6,6 +6,7 @@ on:
       - 'src/**'
       - 'tests/**'
       - 'style.css'
+      - 'index.html'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/homologacao-apresentacao.yml'
@@ -43,10 +44,14 @@ jobs:
       - name: Instalar Chromium de teste
         run: npx playwright install --with-deps chromium
 
+      - name: Instalar auditor de acessibilidade isolado
+        run: npm install --prefix /tmp/bp-axe --no-package-lock --no-save axe-core@4.10.3
+
       - name: Verificar rotas, formulários e responsividade
         env:
           BASE_URL: http://127.0.0.1:5186
           PRESENTATION_SCREENSHOT_DIR: artifacts/telas
+          AXE_SOURCE: /tmp/bp-axe/node_modules/axe-core/axe.min.js
         run: |
           set -euo pipefail
           npm run preview -- --host 127.0.0.1 --port 5186 > /tmp/buscapet-preview.log 2>&1 &
@@ -58,6 +63,7 @@ jobs:
           done
           curl -fsS "http://127.0.0.1:5186/" >/dev/null
           node tests/presentation-homologation.browser.cjs
+          node tests/presentation-accessibility.browser.cjs
 
       - name: Anexar capturas de tela de revisão
         if: always()
