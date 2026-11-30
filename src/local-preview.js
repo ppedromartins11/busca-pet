@@ -462,7 +462,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     },
     async deleteOwnAccount(password,confirmed) {
       const id=requireSession();
-      if(isDemo(id))throw Error("As contas de demonstração não podem ser excluídas.");
+      if(isDemo(id))throw Error("Esta conta preconfigurada não permite exclusão individual.");
       if(confirmed!==true)throw Error("Confirme a exclusão definitiva.");
       const account=found(read().accounts.find(row=>row.id===id),"Conta");
       if(typeof password!=="string" || await derive(password,account.salt)!==account.passwordHash)throw Error("Senha incorreta.");
