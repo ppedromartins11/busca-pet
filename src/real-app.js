@@ -153,7 +153,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     root.classList.add("real-app");
     root.classList.toggle("local-preview", localPreview);
     if(localPreview) void window.BPLocalPreview.retryPhotoCleanup().catch(()=>{});
-    root.innerHTML = `<header class="app-header"><a class="logo" href="#home" aria-label="BuscaPet, início">${icon("paw")}<span class="wordmark">Busca<strong>Pet</strong></span></a><nav class="main-nav" aria-label="Navegação principal" id="real-nav"></nav><div class="header-actions" id="real-header-actions"></div><button class="menu-toggle" type="button" aria-controls="real-mobile-nav" aria-expanded="false" aria-label="Abrir menu"><span aria-hidden="true">☰</span><span>Menu</span></button><nav class="mobile-nav" id="real-mobile-nav" aria-label="Menu móvel" hidden></nav></header>${localPreview ? "" : '<div class="demo-strip"><span>Ambiente de homologação · use somente dados e imagens autorizados</span></div>'}<div id="real-toast" class="toast" role="status" aria-live="polite"></div><section id="real-screen" class="screen current" aria-live="off"></section><dialog id="real-dialog" class="dialog"></dialog>`;
+    root.innerHTML = `<header class="app-header"><a class="logo" href="#home" aria-label="BuscaPet, início">${icon("paw")}<span class="wordmark">Busca<strong>Pet</strong></span></a><nav class="main-nav" aria-label="Navegação principal" id="real-nav"></nav><div class="header-actions" id="real-header-actions"></div><button class="menu-toggle" type="button" aria-controls="real-mobile-nav" aria-expanded="false" aria-label="Abrir menu"><span aria-hidden="true">☰</span><span>Menu</span></button><nav class="mobile-nav" id="real-mobile-nav" aria-label="Menu móvel" hidden></nav></header><div id="real-toast" class="toast" role="status" aria-live="polite"></div><section id="real-screen" class="screen current" aria-live="off"></section><dialog id="real-dialog" class="dialog"></dialog>`;
     document.querySelector("#real-dialog").addEventListener("close", () => lastDialogFocus?.focus());
     window.matchMedia("(min-width: 1200px)").addEventListener("change", (event) => {
       closeDesktopMenus();
@@ -432,7 +432,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     const resultMarkup = phase === "loading"
       ? `<section class="home-results-state" aria-busy="true" role="status"><span class="loading-dot" aria-hidden="true"></span><div><h3>Carregando alertas autorizados</h3><p>Estamos preparando os dados públicos da comunidade.</p></div></section>`
       : phase === "error"
-        ? `<section class="home-results-state is-error" role="alert"><div><h3>${contractUnavailable ? "Consulta pública ainda não publicada" : "Não foi possível carregar os alertas"}</h3><p>${contractUnavailable ? "O contrato de dados dos alertas públicos ainda não está disponível neste ambiente. Nenhum dado de demonstração foi exibido." : esc(fail(error))}</p></div><button class="btn primary" type="button" data-action="retry">Tentar novamente</button></section>`
+        ? `<section class="home-results-state is-error" role="alert"><div><h3>${contractUnavailable ? "Alertas temporariamente indisponíveis" : "Não foi possível carregar os alertas"}</h3><p>${contractUnavailable ? "Não foi possível consultar os alertas públicos. Tente novamente mais tarde." : esc(fail(error))}</p></div><button class="btn primary" type="button" data-action="retry">Tentar novamente</button></section>`
         : shown.length
           ? `<div class="list alert-grid" id="real-results">${shown.map(alertCard).join("")}</div><section class="empty home-client-empty" id="home-client-empty" role="status" hidden><h3>Nenhum alerta corresponde a esta busca.</h3><p>Confira os termos pesquisados ou limpe os filtros para ver todos os alertas autorizados.</p></section>`
           : `<section class="empty home-empty" role="status"><h3>${hasFilters ? "Nenhum alerta corresponde aos filtros" : "Ainda não há alertas públicos"}</h3><p>${hasFilters ? "Ajuste a busca, o tipo ou a situação para tentar novamente." : "Quando houver uma ocorrência autorizada para publicação, ela aparecerá aqui."}</p>${hasFilters ? '<button class="btn secondary" type="button" data-action="clear-home-filters">Limpar filtros</button>' : ""}</section>`;
@@ -633,7 +633,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     } catch (error) { console.error("[BuscaPet][avistamentos]", { code: error?.code, cause: error?.message }); }
   }
   function authPage(heading, intro, form) {
-    setPage(`<div class="auth-page"><section class="auth-form-panel"><a class="logo auth-logo" href="#home">${icon("paw")}<span class="wordmark">Busca<strong>Pet</strong></span></a><div class="auth-heading"><h1>${esc(heading)}</h1><p>${esc(intro)}</p></div>${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ""}${form}</section><aside class="auth-context"><img src="${hexPhotoUrl}" alt="Cão ilustrativo"><div><p class="eyebrow">BuscaPet</p><h2>Uma conta para acompanhar suas buscas.</h2><p>Organize alertas e receba pistas da comunidade.</p></div></aside></div>`, heading);
+    setPage(`<div class="auth-page"><section class="auth-form-panel"><a class="logo auth-logo" href="#home">${icon("paw")}<span class="wordmark">Busca<strong>Pet</strong></span></a><div class="auth-heading"><h1>${esc(heading)}</h1><p>${esc(intro)}</p></div>${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ""}${form}</section><aside class="auth-context"><img src="${hexPhotoUrl}" alt="Cão de pelagem clara"><div><p class="eyebrow">BuscaPet</p><h2>Uma conta para acompanhar suas buscas.</h2><p>Organize alertas e receba pistas da comunidade.</p></div></aside></div>`, heading);
     notice = "";
   }
   const password = (name, label, autocomplete) => `<label>${label}<span class="password-control"><input class="control" type="password" name="${name}" autocomplete="${autocomplete}" required><button class="password-toggle" type="button" data-action="toggle-password" aria-label="Mostrar ${label.toLowerCase()}">Mostrar</button></span></label>`;
@@ -641,7 +641,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     authPage("Entre no BuscaPet", "Acesse sua conta para acompanhar animais, alertas e avistamentos.", `<form class="form auth-form" id="real-login"><label>E-mail<input class="control" type="email" name="email" autocomplete="email" required></label>${password("password", "Senha", "current-password")}<p class="form-error" role="alert"></p><button class="btn primary" type="submit">Entrar</button><div class="auth-links"><a href="#esqueci-senha">Esqueci minha senha</a><a href="#registro">Criar conta</a>${localPreview ? '<a href="#cadastro-empresa">Cadastrar empresa</a>' : ""}</div></form>`);
   }
   function registration() {
-    authPage("Crie sua conta", "Cadastre-se para organizar suas buscas e acompanhar seus animais.", `<form class="form auth-form" id="real-registration"><label>Nome completo<input class="control" name="name" autocomplete="name" minlength="2" maxlength="80" required></label><label>E-mail<input class="control" type="email" name="email" autocomplete="email" required></label>${password("password", "Senha", "new-password")}<p class="hint">Use pelo menos 8 caracteres.</p>${password("passwordConfirmation", "Confirmação da senha", "new-password")}<label class="check-label"><input type="checkbox" name="acceptTerms" required><span>Li e aceito os <a href="#termos" target="_blank" rel="noopener">Termos de Uso</a>.</span></label><label class="check-label"><input type="checkbox" name="acceptPrivacy" required><span>Li a <a href="#privacidade" target="_blank" rel="noopener">Política de Privacidade</a>.</span></label><p class="form-error" role="alert"></p><button class="btn primary" type="submit">Criar conta</button><p class="auth-footer">Já tem conta? <a href="#login">Entrar</a></p>${localPreview ? '<p class="auth-footer">Representa um negócio pet? <a href="#cadastro-empresa">Cadastre sua empresa</a></p>' : ""}${localPreview ? '<p class="hint">Nesta apresentação, contas criadas e seus dados permanecem neste navegador. Não utilize uma senha pessoal.</p>' : ""}</form>`);
+    authPage("Crie sua conta", "Cadastre-se para organizar suas buscas e acompanhar seus animais.", `<form class="form auth-form" id="real-registration"><label>Nome completo<input class="control" name="name" autocomplete="name" minlength="2" maxlength="80" required></label><label>E-mail<input class="control" type="email" name="email" autocomplete="email" required></label>${password("password", "Senha", "new-password")}<p class="hint">Use pelo menos 8 caracteres.</p>${password("passwordConfirmation", "Confirmação da senha", "new-password")}<label class="check-label"><input type="checkbox" name="acceptTerms" required><span>Li e aceito os <a href="#termos" target="_blank" rel="noopener">Termos de Uso</a>.</span></label><label class="check-label"><input type="checkbox" name="acceptPrivacy" required><span>Li a <a href="#privacidade" target="_blank" rel="noopener">Política de Privacidade</a>.</span></label><p class="form-error" role="alert"></p><button class="btn primary" type="submit">Criar conta</button><p class="auth-footer">Já tem conta? <a href="#login">Entrar</a></p>${localPreview ? '<p class="auth-footer">Representa um negócio pet? <a href="#cadastro-empresa">Cadastre sua empresa</a></p>' : ""}${localPreview ? '<p class="hint">Sua conta e seus dados ficam armazenados neste navegador, sem sincronização entre dispositivos. Use uma senha exclusiva para o BuscaPet.</p>' : ""}</form>`);
   }
 
   const businessKinds = Object.freeze({
@@ -671,7 +671,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   function businessSignup() {
     if (!localPreview) return unavailable("Cadastro empresarial indisponível");
     authPage("Cadastre sua empresa", "Crie uma conta comercial e divulgue seus serviços na Rede de Apoio após aprovação.",
-      `<form class="form auth-form" id="real-business-registration"><label>Nome do responsável *<input class="control" name="name" minlength="2" maxlength="80" required></label><label>E-mail de acesso *<input class="control" name="email" type="email" autocomplete="email" required></label>${password("password", "Senha", "new-password")}${password("passwordConfirmation", "Confirmar senha", "new-password")}${businessFields()}<label class="check-label"><input type="checkbox" name="acceptTerms" required><span>Aceito os <a href="#termos" target="_blank" rel="noopener">Termos de Uso</a>.</span></label><label class="check-label"><input type="checkbox" name="acceptPrivacy" required><span>Li a <a href="#privacidade" target="_blank" rel="noopener">Política de Privacidade</a>.</span></label><p class="form-error" role="alert"></p><button type="submit" class="btn primary">Solicitar cadastro empresarial</button><p class="hint">O cadastro é analisado pelo administrador e fica visível apenas após aprovação. As informações ficam somente neste navegador, não são compartilhadas entre aparelhos e não devem usar uma senha pessoal.</p><a href="#login">Já tenho conta</a></form>`);
+      `<form class="form auth-form" id="real-business-registration"><label>Nome do responsável *<input class="control" name="name" minlength="2" maxlength="80" required></label><label>E-mail de acesso *<input class="control" name="email" type="email" autocomplete="email" required></label>${password("password", "Senha", "new-password")}${password("passwordConfirmation", "Confirmar senha", "new-password")}${businessFields()}<label class="check-label"><input type="checkbox" name="acceptTerms" required><span>Aceito os <a href="#termos" target="_blank" rel="noopener">Termos de Uso</a>.</span></label><label class="check-label"><input type="checkbox" name="acceptPrivacy" required><span>Li a <a href="#privacidade" target="_blank" rel="noopener">Política de Privacidade</a>.</span></label><p class="form-error" role="alert"></p><button type="submit" class="btn primary">Solicitar cadastro empresarial</button><p class="hint">O cadastro é analisado pelo administrador e fica visível apenas após aprovação. As informações ficam neste navegador e não são sincronizadas entre dispositivos. Use uma senha exclusiva para o BuscaPet.</p><a href="#login">Já tenho conta</a></form>`);
   }
   async function myBusinessPage(ticket) {
     if (!localPreview || user()?.activeRole !== "parceiro") return adminDenied();
@@ -680,7 +680,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     if (!row) return unavailable("Empresa não encontrada");
     const statuses = { pending: "Em análise", approved: "Publicado", rejected: "Revisão necessária" };
     const status = statuses[row.status] || "Em análise";
-    setPage(shell("Minha empresa", "Gerencie sua apresentação comercial na Rede de Apoio.",
+    setPage(shell("Minha empresa", "Gerencie o perfil comercial da sua empresa na Rede de Apoio.",
       `<section class="notice" role="status"><strong>Situação do cadastro: ${esc(status)}</strong><p>${row.status === "approved"
       ? "Seu perfil aparece na Rede de Apoio deste navegador."
       : row.status === "pending" ? "Aguardando análise do administrador. Seu perfil ainda não aparece para visitantes."
@@ -688,7 +688,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       <form class="form form-page" id="real-business-profile">${businessFields(row)}<p class="form-error" role="alert"></p><button type="submit" class="btn primary">Salvar dados comerciais</button><p class="hint">Alterações enviam o perfil novamente para análise. Não use este cadastro para armazenar endereço residencial ou informações pessoais.</p></form><div class="actions"><a class="btn secondary" href="#services">Ver Rede de Apoio</a></div>`, true), "Minha empresa");
   }
   function forgot() {
-    if (localPreview) return authPage("Recuperar acesso", "Informe o e-mail e o código de recuperação fornecido no cadastro.", '<form class="form auth-form" id="real-forgot"><label>E-mail<input class="control" type="email" name="email" autocomplete="email" required></label><label>Código de recuperação<input class="control" name="recovery_code" minlength="12" maxlength="12" autocomplete="off" required></label><p class="form-error" role="alert"></p><button class="btn primary" type="submit">Continuar</button><a href="#login">Voltar ao login</a><p class="hint">A recuperação neste ambiente usa um código salvo apenas no dispositivo. Não há envio de e-mail. Contas de avaliação utilizam a senha fornecida no acesso.</p></form>');
+    if (localPreview) return authPage("Recuperar acesso", "Informe o e-mail e o código de recuperação fornecido no cadastro.", '<form class="form auth-form" id="real-forgot"><label>E-mail<input class="control" type="email" name="email" autocomplete="email" required></label><label>Código de recuperação<input class="control" name="recovery_code" minlength="12" maxlength="12" autocomplete="off" required></label><p class="form-error" role="alert"></p><button class="btn primary" type="submit">Continuar</button><a href="#login">Voltar ao login</a><p class="hint">Use o código de recuperação recebido no cadastro. As instruções não são enviadas por e-mail.</p></form>');
     authPage("Recuperar senha", "Se houver uma conta para este e-mail, enviaremos instruções.", `<form class="form auth-form" id="real-forgot"><label>E-mail<input class="control" type="email" name="email" autocomplete="email" required></label><p class="form-error" role="alert"></p><p class="form-success" role="status"></p><button class="btn primary" type="submit">Enviar instruções</button><a href="#login">Voltar ao login</a></form>`);
   }
   function reset() {
@@ -1001,7 +1001,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     let body = `Não foi possível carregar ${description}. Tente novamente.`;
     if (error?.code === "NOT_PUBLISHED") {
       title = "Funcionalidade ainda não publicada";
-      body = "A consulta de usuários está disponível no ambiente local, mas a migration necessária ainda não foi publicada neste ambiente. Nenhum dado foi simulado.";
+      body = "A consulta de usuários está temporariamente indisponível. Tente novamente mais tarde.";
     } else if (error?.code === "DENIED" || error?.code === "AUTH_REQUIRED") {
       title = "Acesso negado";
       body = "Sua conta não está autorizada a consultar usuários administrativos.";
@@ -1071,7 +1071,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         : error?.code === "NOT_FOUND" && section === "detail" ? "Ocorrência não encontrada"
           : "Não foi possível carregar";
     const body = error?.code === "NOT_PUBLISHED"
-      ? "A fila de moderação ainda não está disponível neste ambiente. Nenhum dado foi simulado."
+      ? "A fila de moderação está temporariamente indisponível. Tente novamente mais tarde."
       : error?.code === "DENIED" || error?.code === "AUTH_REQUIRED"
         ? "Sua conta não está autorizada a consultar ocorrências de moderação."
         : error?.code === "NOT_FOUND" && section === "detail"
@@ -1201,7 +1201,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       : error?.code === "DENIED" || error?.code === "AUTH_REQUIRED" ? "Acesso negado"
         : error?.code === "NOT_FOUND" && detail ? "Denúncia indisponível" : "Consulta indisponível";
     const body = error?.code === "NOT_PUBLISHED"
-      ? "O sistema de denúncias está disponível neste ambiente após aplicar a migration correspondente. Nenhum dado foi simulado."
+      ? "A consulta de denúncias está temporariamente indisponível. Tente novamente mais tarde."
       : error?.code === "DENIED" || error?.code === "AUTH_REQUIRED"
         ? "Sua conta não está autorizada a consultar denúncias administrativas."
         : error?.code === "NOT_FOUND" && detail
@@ -1354,7 +1354,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   }
   function adminModerationFailure(error) {
     const denied = error?.code === "DENIED" || error?.code === "AUTH_REQUIRED";
-    return `<div class="notice"><strong>${denied ? "Acesso negado" : "Central indisponível"}</strong><p>${denied ? "Sua conta não está autorizada a consultar esta fila." : error?.code === "NOT_PUBLISHED" ? "A RPC da central ainda não está publicada neste ambiente." : "Não foi possível consultar a fila real. Tente novamente."}</p></div><p><button class="btn secondary" type="button" data-action="admin-moderation-retry">Tentar novamente</button></p>`;
+    return `<div class="notice"><strong>${denied ? "Acesso negado" : "Central indisponível"}</strong><p>${denied ? "Sua conta não está autorizada a consultar esta fila." : error?.code === "NOT_PUBLISHED" ? "A central de moderação está temporariamente indisponível." : "Não foi possível consultar a fila. Tente novamente."}</p></div><p><button class="btn secondary" type="button" data-action="admin-moderation-retry">Tentar novamente</button></p>`;
   }
   async function loadAdminModeration(ticket) {
     const request = ++adminModeration.request;
@@ -1452,8 +1452,8 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   }
   function staticPage(route) {
     const content = {
-      services: ["Rede de apoio", "Não há parceiros ou serviços cadastrados para divulgação neste ambiente. Compartilhe apenas informações públicas dos alertas e registre pistas pelo BuscaPet."],
-      sobre: ["Sobre o BuscaPet", "O BuscaPet ajuda tutores e comunidades a organizar buscas, publicar alertas e compartilhar avistamentos com localização aproximada."],
+      services: ["Rede de apoio", "Ainda não há parceiros ou serviços cadastrados para divulgação. Compartilhe apenas informações públicas dos alertas e registre pistas pelo BuscaPet."],
+      sobre: ["Sobre o BuscaPet", "O BuscaPet ajuda tutores a organizar alertas e avistamentos com localização aproximada. Os registros desta instalação ficam no navegador, sem sincronização entre dispositivos."],
       termos: ["Termos de Uso", "Utilize apenas dados e imagens que você tem autorização para divulgar. Não publique informações pessoais de terceiros e não use o BuscaPet para situações de emergência."],
       privacidade: ["Privacidade", "O BuscaPet utiliza os dados cadastrados dos animais, alertas e avistamentos para organizar as buscas. O mapa exibe apenas regiões aproximadas autorizadas. As informações cadastradas ficam salvas neste navegador e não são sincronizadas com outros dispositivos."],
     }[route];
