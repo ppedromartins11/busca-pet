@@ -139,6 +139,7 @@ const photo = fs.readFileSync(path.join(__dirname, "..", "assets", "hex.png"));
           await page.getByRole("heading", { name: "Meus animais" }).waitFor();
           assert.equal(await page.locator(".menu-toggle").getAttribute("aria-expanded"), "false");
         } else {
+          await page.locator('[aria-controls="real-personal-menu"]').click();
           await page.locator('#real-nav a[href="#meus-animais"]').click();
           await page.getByRole("heading", { name: "Meus animais" }).waitFor();
         }

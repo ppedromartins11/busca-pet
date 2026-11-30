@@ -41,6 +41,39 @@ async function assertResponsive(page, route, width) {
   assert.equal(await page.locator(".app-header").count(), 1);
 }
 
+async function assertNavigation(page, width, admin = false) {
+  const header = page.locator(".app-header");
+  const nav = page.locator(width < 1200 ? "#real-mobile-nav" : "#real-nav");
+  if (width < 1200) {
+    await page.locator(".menu-toggle").click();
+    await nav.getByRole("link", { name: "Meus animais" }).waitFor();
+    await nav.getByRole("link", { name: "Favoritos" }).waitFor();
+    assert.equal(await nav.getByRole("link", { name: "Administração" }).count(), admin ? 1 : 0);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".menu-toggle").getAttribute("aria-expanded"), "false");
+  } else {
+    const personal = header.getByRole("button", { name: "Minha área" });
+    const account = header.getByRole("button", { name: "Minha conta" });
+    await personal.click();
+    assert.equal(await personal.getAttribute("aria-expanded"), "true");
+    await nav.getByRole("link", { name: "Favoritos" }).waitFor();
+    await nav.getByRole("link", { name: "Meus animais" }).waitFor();
+    await account.click();
+    assert.equal(await personal.getAttribute("aria-expanded"), "false");
+    await header.getByRole("button", { name: "Acessibilidade", exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    assert.equal(await account.getAttribute("aria-expanded"), "false");
+    assert.ok(await account.evaluate(element => element === document.activeElement));
+    await personal.click();
+    await page.locator("#real-screen h1").click();
+    assert.equal(await personal.getAttribute("aria-expanded"), "false");
+    assert.equal(await nav.getByRole("link", { name: "Administração" }).count(), admin ? 1 : 0);
+    assert.equal(await header.locator(".header-actions .nav-publish").getAttribute("href"), "#publicar/lost");
+    const outside = await header.evaluate(element => [...element.querySelectorAll(".main-nav > a, .nav-disclosure, .header-actions > a")].filter(a => a.getClientRects().length).filter(a => a.getBoundingClientRect().right > innerWidth || a.getBoundingClientRect().left < 0).length);
+    assert.equal(outside, 0, "nenhum controle da navegação fora da tela");
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(chrome ? { executablePath: chrome } : {}) });
   const origin = new URL(base).origin;
@@ -80,6 +113,7 @@ async function assertResponsive(page, route, width) {
         assert.ok(await page.locator(".match-result").count() >= 1);
         await logIn(page, "tutor@buscapet.test");
         await assertResponsive(page, "painel-tutor", width);
+        await assertNavigation(page, width);
         const metrics = await page.locator(".dashboard-summary-tutor b").allTextContents();
         assert.deepEqual(metrics, ["3", "2", "3", "1", "2"]);
         assert.equal(await page.locator(".dashboard-care-row").count(), 2);
@@ -134,6 +168,14 @@ async function assertResponsive(page, route, width) {
         await page.getByRole("heading", { name: "Entre no BuscaPet" }).waitFor();
         await logIn(page, "admin@buscapet.test");
         await assertResponsive(page, "admin", width);
+        await assertNavigation(page, width, true);
+        if (width === 1440) {
+          for (const desktopWidth of [1200, 1366, 1920]) {
+            await page.setViewportSize({ width: desktopWidth, height: 900 });
+            await assertNavigation(page, desktopWidth, true);
+          }
+          await page.setViewportSize({ width, height: 900 });
+        }
         await assertResponsive(page, "admin/empresas", width);
         await assertResponsive(page, "novo-animal", width);
         await assertResponsive(page, "publicar/lost", width);
