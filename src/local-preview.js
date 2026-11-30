@@ -357,10 +357,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
   const photoDb = () => new Promise((resolve, reject) => {
     const request = indexedDB.open("bp.modern-preview.photos", 1);
     request.onupgradeneeded = () => request.result.createObjectStore("photos");
-    let result;
-        request.onsuccess = () => { result = request.result; };
-        transaction.oncomplete = () => resolve(result);
-        transaction.onabort = () => reject(Error("Operação de fotografia cancelada."));
+    request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(Error("Fotografias locais indisponíveis neste navegador."));
   });
   const photoOperation = async (mode, action) => {
@@ -369,8 +366,11 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       return await new Promise((resolve, reject) => {
         const transaction = db.transaction("photos", mode);
         const request = action(transaction.objectStore("photos"));
-        request.onsuccess = () => resolve(request.result);
+        let result;
+        request.onsuccess = () => { result = request.result; };
         request.onerror = () => reject(Error("Não foi possível acessar a fotografia local."));
+        transaction.oncomplete = () => resolve(result);
+        transaction.onabort = () => reject(Error("Operação de fotografia cancelada."));
         transaction.onerror = () => reject(Error("Não foi possível salvar a fotografia local."));
       });
     } finally { db.close(); }

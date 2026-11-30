@@ -1777,12 +1777,12 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         navigate(url("agenda", form.dataset.return));
       } else if (form.id === "real-pet-form") {
         const data = Object.fromEntries(["name", "species", "breed", "sex", "size", "coat_description", "distinctive_features"].map((key) => [key, formValue(form, key)]));
-        const row = form.dataset.id ? await D.updatePet(form.dataset.id, data) : await D.createPet(data);
         const selected = [...(form.elements.pet_photos.files || [])];
         const existing = Number(document.querySelector("#pet-photo-gallery")?.dataset.count || 0);
         if (existing + selected.length > 5) throw Error("Cada animal pode ter até cinco fotografias.");
         const prepared = [];
         for (const file of selected) prepared.push(await preparePhoto(file));
+        const row = form.dataset.id ? await D.updatePet(form.dataset.id, data) : await D.createPet(data);
         let uploadFailure = "";
         for (const file of prepared) {
           try { await D.uploadPetPhoto(row.id, file); }
