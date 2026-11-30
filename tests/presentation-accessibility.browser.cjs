@@ -54,7 +54,8 @@ async function login(page,email){
  await page.getByRole("heading",{name:email.startsWith("admin")?"Administração":"Minha área",exact:true}).waitFor();
 }
 (async()=>{
- const browser=await chromium.launch({headless:true});
+ const chrome=process.env.CHROME_PATH||["/usr/bin/google-chrome","/usr/bin/chromium","/usr/bin/chromium-browser"].find(candidate=>fs.existsSync(candidate));
+ const browser=await chromium.launch({headless:true,...(chrome?{executablePath:chrome}:{})});
  try{
  for(const [width,height] of [[320,568],[390,844],[768,1024],[1024,768],[1200,800],[1366,768],[1920,1080],[3440,1440]]){
    const ctx=await browser.newContext({viewport:{width,height}});
