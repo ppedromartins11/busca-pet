@@ -1,5 +1,10 @@
 # BuscaPet — roteiro final de apresentação acadêmica
 
+## Complemento para a revisão de 30/11/2026
+
+Após apresentar o feed, entre como tutor, salve um alerta pelo coração, acesse Minha área → Meus favoritos e remova-o. Em Minha conta, edite nome, telefone opcional e foto. Demonstre recompensa num alerta com valor positivo informado pelo tutor, sem prometer pagamento. A exclusão individual requer uma conta recém-cadastrada, senha e confirmação; não exclua dados do dispositivo durante a apresentação. As contas de demonstração não podem ser excluídas individualmente. Os dados permanecem no mesmo navegador. Preserve a sequência abaixo, originalmente validada em 24/11. Consulte [a revisão acadêmica](REVISAO_ACADEMICA_2026-11-30.md).
+
+
 **Projeto Integrador II — ADS**  
 **Professor avaliador informado:** Odirley Franco de Oliveira  
 **Revisado em:** 24/11/2026  

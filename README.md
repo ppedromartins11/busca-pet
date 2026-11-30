@@ -1,5 +1,10 @@
 # BuscaPet
 
+## Revisão acadêmica — 30/11/2026
+
+A revisão de frontend acrescenta favoritos por conta, perfil pessoal com foto e telefone opcional, exclusão da conta criada pelo usuário mediante senha e confirmação, e destaque de recompensas. Mantém a identidade visual, o build `presentation`, a persistência local e as contas de demonstração. Consulte [a revisão acadêmica e os critérios de aceite](docs/REVISAO_ACADEMICA_2026-11-30.md). As evidências abaixo, datadas de 24/11, são da versão anterior.
+
+
 Aplicação web de apoio à divulgação e ao acompanhamento de animais desaparecidos e encontrados, com recursos para tutores, empresas pet e administração.
 
 ## Entrega atual — Projeto Integrador II (24/11/2026)

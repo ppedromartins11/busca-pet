@@ -1,5 +1,16 @@
 # Perguntas e respostas — Engenharia de Software aplicada ao BuscaPet
 
+## Complemento — revisão de 30/11/2026
+
+**Como favoritos evitam duplicidade?** Cada registro associa conta e ocorrência. Salvar novamente substitui a mesma associação, sem duplicar; somente ocorrências públicas aparecem na lista.
+
+**Como se exclui uma conta?** A senha e a confirmação são verificadas, as coleções relacionadas são filtradas e persistidas em uma única gravação JSON. Arquivos sem referência são removidos do IndexedDB posteriormente, com fila de retentativa. Não se afirma atomicidade entre mecanismos distintos.
+
+**Onde houve melhoria de coesão?** As regras de perfil e favoritos, a renderização dos cartões e o ciclo de carregamento das capas foram extraídos em módulos com responsabilidades explícitas. A interface integra seus contratos sem substituir as regras anteriores.
+
+**Por que não há banco remoto?** Esta entrega tem escopo local de frontend, conforme a etapa informada pelo aluno. O armazenamento do navegador não é um controle de segurança de servidor nem compartilhado entre dispositivos. Consulte [a revisão acadêmica](REVISAO_ACADEMICA_2026-11-30.md). As perguntas abaixo são da versão anteriormente examinada.
+
+
 **Uso:** preparação para a apresentação do **Projeto Integrador II**, avaliado pelo professor **Odirley Franco de Oliveira** (nome informado pelo aluno).  
 **Base técnica:** código da branch `apresentacao-contas-2026-11-19`, publicado com baseline funcional `2507a68`, analisado em 24/11/2026.  
 **Nível das respostas:** linguagem de estudante de ADS, com precisão técnica e exemplos concretos do projeto.
