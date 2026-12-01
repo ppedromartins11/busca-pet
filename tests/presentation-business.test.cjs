@@ -58,7 +58,7 @@ test("empresa se cadastra pendente, acessa perfil e não tem poder administrativ
   assert.equal((await app.store.listOwnPets()).length, 0);
   const pet = await app.store.createPet({ name: "Mascote da loja", species: "dog" });
   assert.equal(pet.owner_id, app.auth.getCurrentUser().id);
-  const alert = await app.store.createOccurrence({ type: "found", pet_id: pet.id,
+  const alert = await app.store.createOccurrence({ type: "found", pet_id: pet.id, contact_enabled: true, contact_whatsapp: "5567999990000",
     visibility: "public", city: "Campo Grande", region: "Centro",
     last_seen_at: new Date().toISOString(), description: "Animal encontrado perto da loja." });
   assert.equal((await app.store.getOccurrence(alert.id)).is_owner, true);

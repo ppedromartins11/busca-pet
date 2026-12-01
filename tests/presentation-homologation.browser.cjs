@@ -117,6 +117,37 @@ async function assertNavigation(page, width, admin = false) {
         await page.goto(visit("semelhantes/" + seeded.lost));
         await page.locator(".match-result").first().waitFor();
         assert.ok(await page.locator(".match-result").count() >= 1);
+
+        if (width === 390 || width === 1440) {
+          await page.goto(visit("registro"));
+          const reg = page.locator("#real-registration");
+          await reg.locator('[name=name]').fill("Pessoa Cadastro");
+          await reg.locator('[name=email]').fill("navegacao@exemplo.test");
+          await reg.locator('[name=password]').fill("Navegacao123!");
+          await reg.locator('[name=passwordConfirmation]').fill("Navegacao123!");
+          for (const legal of ["termos","privacidade"]) {
+            await reg.locator('[data-legal="'+legal+'"]').click();
+            await page.locator("#real-dialog[open]").waitFor();
+            assert.equal(new URL(page.url()).hash,"#registro");
+            if (legal === "termos") await page.locator("#real-dialog").getByRole("button",{name:"Voltar",exact:true}).click();
+            else await page.goBack();
+            await page.locator("#real-dialog[open]").waitFor({state:"hidden"});
+            assert.equal(await reg.locator('[name=name]').inputValue(),"Pessoa Cadastro");
+            assert.equal(await reg.locator('[name=email]').inputValue(),"navegacao@exemplo.test");
+            assert.equal(await reg.locator('[name=password]').inputValue(),"Navegacao123!");
+          }
+          await page.goto(visit("cadastro-empresa"));
+          const business=page.locator("#real-business-registration");
+          await business.locator('[name=business_name]').fill("Empresa Navegação");
+          await business.locator('[name=password]').fill("Empresa123!");
+          await business.locator('[data-legal="privacidade"]').click();
+          await page.locator("#real-dialog[open]").waitFor();
+          await page.keyboard.press("Escape");
+          await page.locator("#real-dialog[open]").waitFor({state:"hidden"});
+          assert.equal(await business.locator('[name=business_name]').inputValue(),"Empresa Navegação");
+          assert.equal(await business.locator('[name=password]').inputValue(),"Empresa123!");
+          console.log("Cadastro pessoal e empresarial: retorno de documentos preserva preenchimento.");
+        }
         await logIn(page, "tutor@buscapet.test");
         await assertResponsive(page, "painel-tutor", width);
         await assertNavigation(page, width);
@@ -134,6 +165,43 @@ async function assertNavigation(page, width, admin = false) {
         await assertResponsive(page, "meus-animais", width);
         await assertResponsive(page, "publicar/lost", width);
         await assertResponsive(page, "publicar/found", width);
+        if (width === 390) {
+          await page.goto(visit("publicar/lost"));
+          const alert=page.locator("#real-occurrence-form");
+          await alert.locator('[name=city]').fill("Campo Grande");
+          await alert.locator('[name=region]').fill("Centro");
+          await alert.locator('[name=description]').fill("Descrição preservada durante o cadastro de outro animal.");
+          await alert.locator('[name=photo]').setInputFiles(path.join(__dirname,"..","assets","hex.png"));
+          await alert.getByRole("button",{name:"Marcar centro do mapa"}).click();
+          await alert.locator('[name=location_consent]').check();
+          await alert.getByRole("link",{name:"Cadastrar animal"}).click();
+          const pet=page.locator("#real-pet-form");
+          await pet.locator('[name=name]').fill("Animal Navegação");
+          await pet.locator('button[type=submit]').click();
+          await page.waitForURL("**/#publicar/lost");
+          await alert.locator('[name=pet_id]').waitFor();
+          await page.waitForFunction(()=>document.querySelector('#real-occurrence-form [name=pet_id]')?.selectedOptions[0]?.textContent==="Animal Navegação");
+          assert.equal(await alert.locator('[name=city]').inputValue(),"Campo Grande");
+          assert.equal(await alert.locator('[name=region]').inputValue(),"Centro");
+          assert.equal(await alert.locator('[name=description]').inputValue(),"Descrição preservada durante o cadastro de outro animal.");
+          assert.equal(await alert.locator('[name=photo]').evaluate(e=>e.files.length),1);
+          assert.equal(await alert.locator('[name=location_consent]').isChecked(),true);
+          page.once("dialog",dialog=>dialog.accept());
+          await alert.locator('[data-action="discard-draft"]').click();
+          await page.waitForFunction(()=>document.querySelector('#real-occurrence-form [name=city]')?.value==="");
+          console.log("Cadastro de animal durante publicação: retorno, campos, foto e região preservados.");
+          await page.goto(visit("home"));
+          const query=page.locator("#real-query");
+          await query.fill("Hex");
+          await page.locator("[data-occurrence-card]:not([hidden]) .card-link").first().click();
+          await page.locator(".detail-layout .fact-line").first().waitFor();
+          await page.getByRole("link",{name:/Voltar aos alertas/}).click();
+          await page.waitForURL("**/#home");
+          assert.equal(await query.inputValue(),"Hex");
+          console.log("Retorno da ficha do alerta preserva pesquisa.");
+
+        }
+
         if (width === 390) {
           await page.goto(visit("editar/" + seeded.lost));
           const alertForm = page.locator("#real-occurrence-form");
@@ -242,7 +310,7 @@ async function assertNavigation(page, width, admin = false) {
       assert.match(await personalPage.locator(".bp-profile-heading").innerText(),/Perfil Atualizado QA/);
       await personalPage.reload();await personalPage.locator(".bp-avatar img").waitFor();
       assert.equal(await form.locator('[name="phone"]').inputValue(),"67999991234");
-      await personalPage.evaluate(async()=>{const p=await window.BPRemoteStore.createPet({name:"QA Pet",species:"dog"});await window.BPRemoteStore.createOccurrence({pet_id:p.id,type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",description:"Alerta local do teste de conta"});});
+      await personalPage.evaluate(async()=>{const p=await window.BPRemoteStore.createPet({name:"QA Pet",species:"dog"});await window.BPRemoteStore.createOccurrence({pet_id:p.id,type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",last_seen_at:new Date().toISOString(),description:"Alerta local do teste de conta"});});
       const del=personalPage.locator("#real-delete-local-account");
       await del.locator('[name="password"]').fill("errada");
       await del.locator('[name="confirmDelete"]').check();

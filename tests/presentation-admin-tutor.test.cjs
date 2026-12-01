@@ -103,7 +103,7 @@ test("tutor nao recebe funcao administrativa nem edita cadastro proprio do admin
   await auth.signIn(adminEmail, password);
   const pet = await store.createPet({ name: "Pet do admin", species: "cat" });
   const occurrence = await store.createOccurrence({
-    type: "found", visibility: "public", pet_id: pet.id, city: "Campo Grande",
+    type: "found", visibility: "public", pet_id: pet.id, city: "Campo Grande", contact_enabled: true, contact_whatsapp: "5567999990000",
     region: "Centro", description: "Alerta do administrador", last_seen_at: new Date().toISOString(),
   });
   await auth.signOut();

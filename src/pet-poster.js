@@ -52,7 +52,7 @@ export function drawPoster(canvas, row, image = null, includePhone = false) {
   ctx.fillText("BuscaPet", 72, 69);
   ctx.fillStyle = "#ffffff";
   ctx.font = "bold 83px Arial, sans-serif";
-  ctx.fillText(copy.title, 72, 165);
+  ctx.fillText(copy.title, 72, 165, 936);
   const imageX = 72, imageY = 244, imageW = 936, imageH = 525;
   ctx.fillStyle = "#eee7f5";
   ctx.fillRect(imageX, imageY, imageW, imageH);
@@ -92,6 +92,6 @@ export function drawPoster(canvas, row, image = null, includePhone = false) {
   ctx.font = "bold 35px Arial, sans-serif";
   ctx.fillText(copy.phone ? "CONTATO DO RESPONSÁVEL" : "COMPARTILHE ESTE CARTAZ", 72, 1260);
   ctx.font = copy.phone ? "bold 48px Arial, sans-serif" : "30px Arial, sans-serif";
-  ctx.fillText(copy.phone || "Ajude a divulgar este alerta na sua região.", 72, 1311);
+  ctx.fillText(copy.phone || (row.type === "found" ? "É seu animal? Consulte o alerta no BuscaPet." : "Ajude a divulgar este alerta na sua região."), 72, 1311);
   return canvas;
 }

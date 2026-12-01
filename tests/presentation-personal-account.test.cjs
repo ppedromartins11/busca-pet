@@ -68,12 +68,12 @@ test("exclusão confirmada remove dados dependentes e mantém outra conta",async
   const pet=await D.createPet({name:"Rex",species:"dog"});
   await D.savePetCard(pet.id,{microchip:"QA"});
   await D.createCareEvent({pet_id:pet.id,title:"Consulta",date:"2027-01-01",category:"vet"});
-  const occ=await D.createOccurrence({pet_id:pet.id,type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",description:"Alerta de teste"});
+  const occ=await D.createOccurrence({pet_id:pet.id,type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",last_seen_at:new Date().toISOString(),description:"Alerta de teste"});
   await D.saveOccurrencePublicLocation(occ.id,{latitude:-20.4,longitude:-54.6});
   await D.setFavorite(seed,true);
   await A.signOut();await login(A,"b@exemplo.test");
   const otherPet=await D.createPet({name:"Luna",species:"cat"});
-  const sighting=await D.createSighting({occurrence_id:occ.id,description:"Vi um animal semelhante"});
+  const sighting=await D.createSighting({occurrence_id:occ.id,observed_at:new Date().toISOString(),area_description:"Centro",description:"Vi um animal semelhante"});
   await D.saveSightingPublicLocation(sighting.id,{latitude:-20.4,longitude:-54.6});
   await D.reportOccurrence(occ.id,"other","Verificar informação do alerta.");
   await D.setFavorite(occ.id,true);
@@ -105,4 +105,154 @@ test("recompensas em centavos e valores inválidos",async()=>{
   const {rewardLabel}=await import("../src/account-views.js");
   assert.match(rewardLabel(125050),/1\.250,50/);
   for(const value of [0,-1,NaN,Infinity,1.5,"100",100000001])assert.equal(rewardLabel(value),"");
+});
+
+
+test("regras de busca: estados, avistamentos, privacidade e vínculos",async()=>{
+  const {A,D}=await boot();
+  await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+  const pet=await D.createPet({name:"Animal Regras",species:"dog"});
+  const input={pet_id:pet.id,type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",last_seen_at:new Date().toISOString(),description:"Animal desaparecido em busca ativa"};
+  const alert=await D.createOccurrence(input);
+  const sight=await D.createSighting({occurrence_id:alert.id,observed_at:new Date().toISOString(),area_description:"Centro",description:"Relato de avistamento válido"});
+  await D.saveSightingPublicLocation(sight.id,{latitude:-20.4,longitude:-54.6});
+  for(const status of ["located","reunited","closed"]){
+    await D.setOccurrenceStatus(alert.id,status);
+    await assert.rejects(D.createSighting({occurrence_id:alert.id,description:"Novo relato indevido"}),/busca ativa/);
+    await assert.rejects(D.approveSightingRegion(sight.id),/busca ativa/);
+    await assert.rejects(D.reviewSighting(sight.id,"reviewed"),/busca ativa/);
+    await assert.rejects(D.saveSightingPublicLocation(sight.id,{latitude:-20.4,longitude:-54.6}),/busca ativa/);
+    assert.equal((await D.listSightings(alert.id)).length,1);
+    await D.setOccurrenceStatus(alert.id,"active");
+  }
+  await assert.rejects(D.updateOccurrence(alert.id,{status:"closed"}),/operação específica/);
+  await assert.rejects(D.createOccurrence({...input,type:"invalid"}),/Tipo ou visibilidade/);
+  const privateAlert=await D.createOccurrence({...input,visibility:"private"});
+  await assert.rejects(D.createSighting({occurrence_id:privateAlert.id,description:"Relato privado"}),/busca ativa/);
+  await D.approveSightingRegion(sight.id);
+  await assert.rejects(D.saveSightingPublicLocation(sight.id,{latitude:-20.3,longitude:-54.5}),/já foi analisado/);
+  await D.setOccurrenceStatus(alert.id,"located");
+  await assert.rejects(D.setOccurrenceStatus(alert.id,"closed"),/Reabra/);
+  await D.setSightingPublication(sight.id,false);
+  await assert.rejects(D.setSightingPublication(sight.id,true),/busca ativa/);
+  await D.setOccurrenceStatus(alert.id,"active");
+  await D.setSightingPublication(sight.id,true);
+  await assert.rejects(D.createSighting({occurrence_id:alert.id,observed_at:"2099-01-01",description:"Data futura"}),/data/);
+  await assert.rejects(D.saveOccurrencePublicLocation(alert.id,{latitude:100,longitude:0}),/Região inválida/);
+  await A.signOut();
+  await signup(A,"regras-outra@exemplo.test");
+  await login(A,"regras-outra@exemplo.test");
+  await assert.rejects(D.createOccurrence(input),/animais da sua conta/);
+  await assert.rejects(D.updateOccurrence(alert.id,{description:"Alteração indevida"}),/não encontrado/);
+  await assert.rejects(D.setOccurrenceStatus(alert.id,"closed"),/não encontrado/);
+  await assert.rejects(D.approveSightingRegion(sight.id),/não encontrado/);
+  await A.signOut();
+  await A.signIn("admin@buscapet.test","BuscaPet@2026");
+  await D.localAdminAction("occurrence",alert.id,"hide","Ocultar publicação para análise.");
+  await A.signOut();await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+  await assert.rejects(D.setOccurrenceStatus(alert.id,"closed"),/moderação/);
+  await assert.rejects(D.createSighting({occurrence_id:alert.id,description:"Relato em publicação oculta"}),/busca ativa/);
+});
+
+test("animal encontrado exige contato autorizado e não aceita avistamento ou recompensa",async()=>{
+ const {A,D}=await boot();await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ const input={type:"found",visibility:"public",city:"Campo Grande",region:"Centro",last_seen_at:new Date().toISOString(),description:"Animal encontrado aguardando tutor"};
+ await assert.rejects(D.createOccurrence(input),/WhatsApp/);
+ const row=await D.createOccurrence({...input,contact_enabled:true,contact_whatsapp:"5567999990000",reward_cents:1000});
+ assert.equal(row.reward_cents,0);
+ await assert.rejects(D.createSighting({occurrence_id:row.id,description:"Avistamento indevido"}),/desaparecidos/);
+ await assert.rejects(D.updateOccurrence(row.id,{contact_enabled:false}),/WhatsApp/);
+ await D.saveOccurrencePublicLocation(row.id,{latitude:-20.4,longitude:-54.6});
+ assert.equal((await D.listPublicMapPoints({occurrenceId:row.id}))[0].title,"Região onde foi encontrado");
+});
+
+test("validação de dados, campos obrigatórios, região atômica e filtro geográfico",async()=>{
+ const {A,D,read}=await boot();await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ const input={type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",last_seen_at:new Date().toISOString(),description:"Animal desaparecido próximo ao parque."};
+ const baseline=read().occurrences.length;
+ for(const patch of [{city:"  "},{region:""},{description:"curta"},{last_seen_at:""},{last_seen_at:"2099-01-01"},{reward_cents:-1},{contact_enabled:true,contact_whatsapp:"123"}]){
+   await assert.rejects(D.createOccurrence({...input,...patch}));
+ }
+ assert.equal(read().occurrences.length,baseline);
+ const alert=await D.createOccurrence(input);
+ await assert.rejects(D.updateOccurrence(alert.id,{city:""}),/cidade/);
+ assert.equal((await D.getOccurrence(alert.id)).city,"Campo Grande");
+ const sight={occurrence_id:alert.id,observed_at:new Date().toISOString(),area_description:"Centro",description:"Animal semelhante perto da praça."};
+ const before=read().sightings.length;
+ for(const patch of [{observed_at:""},{area_description:""},{description:"x"}]) await assert.rejects(D.createSighting({...sight,...patch}));
+ await assert.rejects(D.createSighting(sight,{latitude:100,longitude:0,consent:true}),/Região inválida/);
+ await assert.rejects(D.createSighting(sight,{latitude:-20.47,longitude:-54.62,consent:false}),/Autorize/);
+ assert.equal(read().sightings.length,before);
+ const report=await D.createSighting(sight,{latitude:-20.47,longitude:-54.62,description:"Centro",consent:true});
+ assert.equal(read().sightingPoints.find(p=>p.sighting_id===report.id).approved_by_tutor,false);
+ assert.equal((await D.listPublicMapPoints({occurrenceId:alert.id})).length,0);
+ await D.approveSightingRegion(report.id);
+ assert.equal((await D.listPublicMapPoints({occurrenceId:alert.id,center:{latitude:-20.47,longitude:-54.62,radius_m:1000}})).length,1);
+ assert.equal((await D.listPublicMapPoints({occurrenceId:alert.id,center:{latitude:0,longitude:0,radius_m:1000}})).length,0);
+ await D.saveOccurrencePublicLocation(alert.id,{latitude:-20.47,longitude:-54.62});
+ assert.equal((await D.listPublicMapPoints({occurrenceId:alert.id,limit:1})).length,1);
+});
+
+
+test("cadastro de animais recusa campos inválidos e alteração de propriedade",async()=>{
+ const {A,D,read}=await boot();
+ await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ const count=read().pets.length;
+ await assert.rejects(D.createPet({name:"   ",species:"dog"}),/nome/i);
+ await assert.rejects(D.createPet({name:"Animal",species:"inválida"}),/espécie/);
+ await assert.rejects(D.createPet({name:"Animal",species:"dog",size:"inválido"}),/porte/);
+ assert.equal(read().pets.length,count);
+ const pet=await D.createPet({name:" Animal validado ",species:"dog"});
+ assert.equal(pet.name,"Animal validado");
+ await assert.rejects(D.updatePet(pet.id,{owner_id:"outra-conta"}),/proprietário/);
+ await assert.rejects(D.updatePet(pet.id,{name:""}),/nome/i);
+ assert.equal((await D.getPet(pet.id)).owner_id,pet.owner_id);
+ assert.equal((await D.getPet(pet.id)).name,"Animal validado");
+});
+
+
+test("encontro independente: características persistidas sem cadastrar um animal",async()=>{
+ const {A,D,read}=await boot();await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ const petsBefore=read().pets.length;
+ const base={type:"found",visibility:"public",city:"Campo Grande",region:"Centro",last_seen_at:new Date().toISOString(),description:"Animal encontrado em segurança.",contact_enabled:true,contact_whatsapp:"5567999990000"};
+ const row=await D.createOccurrence({...base,found_traits:{species:"cat",size:"small",sex:"unknown",coat_description:"Cinza"}});
+ assert.equal(row.pet_id,null);
+ assert.equal(row.found_traits.species,"cat");
+ assert.equal(read().pets.length,petsBefore);
+ await assert.rejects(D.updateOccurrence(row.id,{found_traits:{species:"invalid"}}),/Características/);
+ const edited=await D.updateOccurrence(row.id,{found_traits:{...row.found_traits,coat_description:"Cinza e branco"}});
+ assert.equal(edited.found_traits.coat_description,"Cinza e branco");
+ assert.equal((await D.getPublicPosterData(row.id)).species,"cat");
+ assert.equal(read().pets.length,petsBefore);
+ const {compareAlerts}=await import("../src/pet-matching.js");
+ const lost={...base,id:"lost",type:"lost",status:"active",pet_id:"cat-pet"};
+ assert.ok(compareAlerts(lost,{...row,id:"found"},new Map([["cat-pet",{species:"cat",size:"small"}]])));
+ assert.equal(compareAlerts(lost,{...row,id:"found",found_traits:{species:"dog"}},new Map([["cat-pet",{species:"cat"}]])),null);
+});
+
+
+test("falha de armazenamento: operação recusada preserva registros existentes",async()=>{
+ const local=storage();
+ const {A,D,read}=await boot(local);
+ await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ const before=JSON.stringify(read());
+ const original=local.setItem;
+ local.setItem=()=>{throw Error("QuotaExceededError");};
+ await assert.rejects(D.createPet({name:"Animal sem espaço",species:"dog"}),/armazenamento.*cheio ou indisponível/);
+ assert.equal(JSON.stringify(read()),before);
+ local.setItem=original;
+ const pet=await D.createPet({name:"Animal após recuperação",species:"dog"});
+ assert.equal((await D.getPet(pet.id)).name,"Animal após recuperação");
+});
+
+test("duas sessões sobre o mesmo armazenamento preservam cadastros e alterações sequenciais",async()=>{
+ const shared=storage(),first=await boot(shared),second=await boot(shared);
+ await first.A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ await second.A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ const one=await first.D.createPet({name:"Animal primeira aba",species:"dog"});
+ const two=await second.D.createPet({name:"Animal segunda aba",species:"cat"});
+ await first.D.updatePet(one.id,{coat_description:"Caramelo"});
+ await second.D.updatePet(two.id,{coat_description:"Cinza"});
+ assert.equal((await second.D.getPet(one.id)).coat_description,"Caramelo");
+ assert.equal((await first.D.getPet(two.id)).coat_description,"Cinza");
 });

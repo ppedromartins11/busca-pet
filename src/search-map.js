@@ -41,7 +41,9 @@ function popup(point) {
 }
 
 export function createSearchMap(container, { onTilesError } = {}) {
-  const map = L.map(container, { zoomControl: true, keyboard: true, scrollWheelZoom: true, preferCanvas: true });
+  // SVG avoids queued Canvas redraws accessing a context already disposed during route changes.
+  const map = L.map(container, { zoomControl: true, keyboard: true, scrollWheelZoom: true, preferCanvas: false });
+  let destroyed = false;
   const markers = new Map();
   const circles = [];
   const tiles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -51,12 +53,13 @@ export function createSearchMap(container, { onTilesError } = {}) {
   }).addTo(map);
   let tilesFailed = false;
   tiles.on("tileerror", () => {
-    if (!tilesFailed) { tilesFailed = true; onTilesError?.(); }
+    if (!destroyed && !tilesFailed) { tilesFailed = true; onTilesError?.(); }
   });
   map.setView([-20.4697, -54.6201], 12);
 
   return {
     setPoints(points, filters = {}, { fit = true } = {}) {
+      if (destroyed) return;
       markers.forEach((marker) => marker.remove());
       markers.clear();
       circles.forEach((circle) => circle.remove());
@@ -76,11 +79,13 @@ export function createSearchMap(container, { onTilesError } = {}) {
       else if (fit && !visible.length) map.setView([-15.8, -51.9], 4, { animate: false });
     },
     getSearchArea() {
+      if (destroyed) return null;
       const center = map.getCenter();
       const radius_m = Math.ceil(center.distanceTo(map.getBounds().getNorthEast()));
       return radius_m <= 500000 ? { latitude: center.lat, longitude: center.lng, radius_m: Math.max(1000, radius_m) } : null;
     },
     focus(pointId) {
+      if (destroyed) return false;
       const marker = markers.get(pointId);
       if (!marker) return false;
       map.setView(marker.getLatLng(), Math.max(map.getZoom(), 14), { animate: false });
@@ -88,16 +93,18 @@ export function createSearchMap(container, { onTilesError } = {}) {
       return true;
     },
     locate({ onSuccess, onError }) {
+      if (destroyed) return;
       if (!navigator.geolocation) { onError?.("A geolocalização não é compatível com este navegador."); return; }
       navigator.geolocation.getCurrentPosition((position) => {
+        if (destroyed) return;
         const location = L.latLng(position.coords.latitude, position.coords.longitude);
         map.setView(location, Math.max(map.getZoom(), 14), { animate: false });
         L.circleMarker(location, { radius: 8, color: "#ffffff", weight: 3, fillColor: "#683bb4", fillOpacity: 1, interactive: false }).addTo(map);
         onSuccess?.();
-      }, (error) => onError?.(error.code === error.PERMISSION_DENIED ? "A localização não foi compartilhada. Você ainda pode navegar pelo mapa manualmente." : "Não foi possível obter sua localização agora."), { enableHighAccuracy: false, timeout: 10_000, maximumAge: 60_000 });
+      }, (error) => { if (!destroyed) onError?.(error.code === error.PERMISSION_DENIED ? "A localização não foi compartilhada. Você ainda pode navegar pelo mapa manualmente." : "Não foi possível obter sua localização agora."); }, { enableHighAccuracy: false, timeout: 10_000, maximumAge: 60_000 });
     },
-    invalidateSize() { map.invalidateSize({ pan: false }); },
-    destroy() { map.stop(); map.remove(); },
+    invalidateSize() { if (!destroyed) map.invalidateSize({ pan: false }); },
+    destroy() { if (destroyed) return; destroyed = true; tiles.off("tileerror"); map.stop(); map.remove(); markers.clear(); circles.length = 0; },
   };
 }
 
@@ -172,6 +179,6 @@ export function createPointPicker(container, { initial = null, center = null, on
         onError?.(description);
       }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
     },
-    destroy() { destroyed = true; map.stop(); map.remove(); },
+    destroy() { if (destroyed) return; destroyed = true; map.stop(); map.remove(); },
   };
 }
