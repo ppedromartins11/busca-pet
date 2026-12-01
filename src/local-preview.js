@@ -354,7 +354,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     return row;
   };
   const validateFoundContact = row => {
-    if (row.type === "found" && row.visibility === "public" && row.status === "active" && (row.contact_enabled !== true || !/^55\\d{10,11}$/.test(row.contact_whatsapp || ""))) throw Error("Informe um WhatsApp válido e autorize o contato para publicar um animal encontrado.");
+    if (row.type === "found" && row.visibility === "public" && row.status === "active" && (row.contact_enabled !== true || !/^55\d{10,11}$/.test(row.contact_whatsapp || ""))) throw Error("Informe um WhatsApp válido e autorize o contato para publicar um animal encontrado.");
   };
   const checkPetLink = (data, petId, ownerId) => {
     if (petId && !data.pets.some(pet => pet.id === petId && pet.owner_id === ownerId))
