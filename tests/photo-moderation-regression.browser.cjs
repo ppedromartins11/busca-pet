@@ -39,6 +39,10 @@ const base=process.env.BASE_URL;
    await f.locator('[name=city]').fill("Campo Grande");await f.locator('[name=region]').fill("Centro");
    await f.locator('[name=description]').fill("Registro exclusivo de auditoria "+kind+" sem fotografia.");
    await f.locator('[name=rights]').check();
+   if(kind==="found"){
+     await f.locator('[name=contact_whatsapp]').fill("67999990000");
+     await f.locator('[name=contact_enabled]').check();
+   }
    if(kind==="lost"){
      await ctx.setGeolocation({latitude:-20.4731,longitude:-54.6231,accuracy:25});
      await f.getByRole("button",{name:"Usar minha localização atual"}).click();
@@ -179,14 +183,35 @@ const base=process.env.BASE_URL;
    assert.equal((await state()).tutorStatus,"suspended");await decision("user",id,"active");assert.equal((await state()).tutorStatus,"active");
   });
   await logout();await login("tutor@buscapet.test","Minha área");
+  await run("animal encontrado: sem avistamento, contato de identificação e cartaz",async()=>{
+   await route("pet/"+foundId);
+   assert.equal(await page.getByRole("link",{name:"Registrar avistamento",exact:true}).count(),0);
+   assert.equal(await page.locator("#real-sightings").count(),0);
+   await route("avistamento/"+foundId);
+   await page.getByRole("heading",{name:"Este alerta não recebe avistamentos"}).waitFor();
+   await logout(); await route("pet/"+foundId);
+   await page.getByRole("link",{name:"É meu animal · Entrar em contato"}).click();
+   const f=page.locator("#real-contact-form");
+   await f.locator("[name=claim_name]").fill("Tutor Auditoria");
+   await f.locator("[name=description]").fill("Reconheci a coleira e as características particulares do animal.");
+   await f.locator("[name=real_information]").check();
+   await f.locator("button[type=submit]").click();
+   const link=page.getByRole("link",{name:"Abrir WhatsApp e falar com o responsável"});
+   await link.waitFor();
+   assert.match(decodeURIComponent(await link.getAttribute("href")),/acredito que seja meu animal/);
+   await login("tutor@buscapet.test","Minha área");
+   await route("cartaz/"+foundId);
+   await page.locator("#poster-show-phone").check();
+   await page.locator("#bp-poster-canvas").waitFor();
+  });
   await run("alterar situação do anúncio, bloquear avistamentos e reabrir",async()=>{
-   assert.ok(foundId);await route("pet/"+foundId);
+   assert.ok(lostId);await route("pet/"+lostId);
    for(const status of ["located","reunited","closed"]){
      await page.locator('[data-action=status][data-status='+status+']').click();
      await page.locator('[data-action=status][data-status=active]').waitFor();
      assert.equal(await page.getByRole("link",{name:"Registrar avistamento",exact:true}).count(),0);
      await page.getByText(/Este alerta não recebe novos avistamentos ou contatos/).waitFor();
-     await route("avistamento/"+foundId);
+     await route("avistamento/"+lostId);
      await page.getByRole("heading",{name:"Este alerta não recebe avistamentos"}).waitFor();
      assert.equal(await page.locator("#real-sighting-form").count(),0);
      await page.getByRole("link",{name:"Voltar ao alerta"}).click();
