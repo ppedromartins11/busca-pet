@@ -7,7 +7,7 @@ const base=process.env.BASE_URL;
  const ctx=await browser.newContext({viewport:{width:1440,height:900},permissions:["geolocation"],geolocation:{latitude:-20.47,longitude:-54.61,accuracy:25}});
  const page=await ctx.newPage(),errors=[],results=[];
  page.on("dialog",dialog=>dialog.accept());
- page.on("pageerror",e=>{errors.push(e.message);console.log("BROWSER_EXCEPTION",e.message);});
+ page.on("pageerror",e=>{errors.push(e.message);console.log("BROWSER_EXCEPTION",e.stack||e.message);});
  await ctx.route("https://*.tile.openstreetmap.org/**",r=>r.abort());
  await ctx.route("https://*.supabase.co/**",r=>r.abort());
  await ctx.route("https://overpass-api.de/**",r=>r.abort());
@@ -82,6 +82,19 @@ const base=process.env.BASE_URL;
    await f.locator('button[type=submit]').click();await page.waitForURL("**/#pet/*");
    await page.reload();await page.getByText("Registro exclusivo de auditoria lost sem fotografia.",{exact:true}).waitFor();
    assert.deepEqual(await selected(),point);
+  });
+  await run("mapa: filtros e desmontagem rápida entre páginas",async()=>{
+   for(let i=0;i<4;i++){
+    await route("mapa/"+lostId);
+    await page.locator("#map-results-status").getByText("1 ponto no mapa",{exact:true}).waitFor();
+    await page.locator("#map-region").fill("Bairro inexistente de auditoria");
+    await page.getByRole("button",{name:"Aplicar filtros"}).click();
+    await page.locator("#map-results-status").getByText("0 pontos no mapa",{exact:true}).waitFor();
+    await route("editar/"+lostId);
+    await page.locator("#point-selection-status").getByText(/Região publicada anteriormente/).waitFor();
+    await route("pet/"+lostId);
+   }
+   assert.deepEqual(errors,[],"nenhuma exceção após desmontar o mapa repetidamente");
   });
   await run("avistamento, revisão e mapa",async()=>{
    assert.ok(lostId);await route("avistamento/"+lostId);const f=page.locator("#real-sighting-form");
