@@ -21,7 +21,7 @@ const base=process.env.BASE_URL;
  }
  async function logout(){await route("minha-conta");await page.locator('#real-screen [data-action=logout]').click();await page.getByRole("heading",{name:"Entre no BuscaPet"}).waitFor();}
  async function state(){return page.evaluate(()=>JSON.parse(localStorage.getItem("bp.modern-preview.v1")));}
- async function decision(kind,id,action){const f=page.locator('form[data-kind="'+kind+'"][data-id="'+id+'"][data-decision="'+action+'"]');await f.locator('[name=reason]').fill("Ação exclusivamente de auditoria automatizada.");await f.locator('button[type=submit]').click();await page.locator("#real-toast").getByText("Decisão registrada.",{exact:true}).waitFor();await f.waitFor({state:"detached"});}
+ async function decision(kind,id,action){const f=page.locator('form[data-kind="'+kind+'"][data-id="'+id+'"][data-decision="'+action+'"]');const details=f.locator('xpath=ancestor::details');if(await details.count() && await details.getAttribute('open')===null)await details.locator('summary').click();await f.locator('[name=reason]').fill("Ação exclusivamente de auditoria automatizada.");await f.locator('button[type=submit]').click();await page.locator("#real-toast").getByText("Decisão registrada.",{exact:true}).waitFor();await f.waitFor({state:"detached"});}
  let petId,lostId,foundId,reportId;
  try{
   await login("tutor@buscapet.test","Minha área");
