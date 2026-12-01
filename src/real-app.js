@@ -87,7 +87,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     const previous = history.state?.bpBack;
     if (safeHash(previous) && previous !== currentHash()
         && (!authRoute(previous) || authRoute(currentHash()))
-        && (previous === fallback || ["#home", "#meus-animais"].includes(fallback))) {
+        && (previous === fallback || ["#home", "#meus-animais"].includes(fallback) || (fallback==="#admin/ocorrencias" && /^#admin\/(?:denuncias|moderacao)(?:\/|$)/.test(previous)))) {
       history.back();
     } else followLink(fallback);
   }
@@ -710,21 +710,33 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         </form>`;
     setPage(shell("Denunciar alerta", "Informe o que merece atenção. A denúncia será encaminhada à equipe de moderação.", `<a class="back-link" href="${url("pet", id)}">‹ Voltar ao alerta</a><section class="narrow report-form-page"><article class="report-occurrence-summary" aria-labelledby="report-occurrence-summary-title"><h2 id="report-occurrence-summary-title">${esc(occurrenceType)}</h2><dl><div><dt>Cidade / região pública aproximada</dt><dd>${publicLocation}</dd></div><div><dt>Referência pública</dt><dd>${publicReference}</dd></div></dl><section class="report-occurrence-description" aria-label="Descrição pública do alerta"><h3>Descrição do alerta</h3><p>${publicDescription}</p></section><p class="report-occurrence-id"><span>Identificador técnico do alerta</span><code>${esc(id)}</code></p><p class="report-confidentiality"><strong>Confidencialidade:</strong> a pessoa que publicou este alerta não verá sua identidade.</p></article>${activeReport}</section>`, true), "Denunciar alerta");
   }
-  async function showPhotos(id, ticket) {
+  async function showPhotos(id, ticket, admin = false) {
+    const gallery = document.querySelector("#real-photo-gallery");
+    if (!gallery) return;
     try {
-      const rows = await D.listPhotos(id);
-      if (ticket !== generation) return;
-      const gallery = document.querySelector("#real-photo-gallery");
-      if (!gallery || !rows.length) return;
-      gallery.innerHTML = "";
+      const rows = admin ? await D.listAdminOccurrencePhotos(id) : await D.listPhotos(id);
+      if (ticket !== generation || !gallery.isConnected || !rows.length) return;
+      gallery.classList.add("bp-photo-gallery");
+      gallery.innerHTML = `<div class="bp-photo-track" tabindex="0" role="region" aria-label="Fotografias do anúncio"></div><div class="bp-photo-controls" hidden><button class="btn secondary small" type="button" data-action="gallery-prev" aria-label="Foto anterior">‹ Anterior</button><span aria-live="polite" class="bp-photo-count"></span><button class="btn secondary small" type="button" data-action="gallery-next" aria-label="Próxima foto">Próxima ›</button></div>`;
+      const track=gallery.querySelector(".bp-photo-track"), controls=gallery.querySelector(".bp-photo-controls");
+      const update=()=>{
+        const index=Math.min(track.children.length-1, Math.max(0,Math.round(track.scrollLeft / Math.max(1,track.clientWidth))));
+        controls.querySelector(".bp-photo-count").textContent=`${index+1} / ${track.children.length}`;
+        controls.querySelector('[data-action="gallery-prev"]').disabled=index<=0;
+        controls.querySelector('[data-action="gallery-next"]').disabled=index>=track.children.length-1;
+      };
       for (const row of rows) {
-        const blob = await D.downloadPhoto(row.storage_path);
-        if (ticket !== generation) return;
-        const source = URL.createObjectURL(blob);
-        photos.push(source);
-        gallery.insertAdjacentHTML("beforeend", `<figure><img src="${source}" alt="Foto vinculada ao alerta" loading="lazy">${row.uploaded_by === user()?.id ? `<button class="btn secondary small" data-action="delete-photo" data-id="${esc(row.id)}">Excluir foto</button>` : ""}</figure>`);
+        let source="";
+        try {
+          const blob=admin ? await D.downloadAdminOccurrencePhoto(id,row.storage_path) : await D.downloadPhoto(row.storage_path);
+          if(ticket!==generation || !gallery.isConnected) return;
+          source=URL.createObjectURL(blob); photos.push(source);
+        } catch { if(ticket!==generation || !gallery.isConnected) return; }
+        track.insertAdjacentHTML("beforeend",`<figure class="bp-photo-slide">${source ? `<img src="${source}" alt="Foto ${track.children.length+1} do animal" loading="lazy">` : '<span class="photo-placeholder">Foto indisponível</span>'}${!admin && row.uploaded_by===user()?.id ? `<button class="btn secondary small" data-action="delete-photo" data-id="${esc(row.id)}">Excluir foto</button>` : ""}</figure>`);
       }
-    } catch { /* Publicação sem foto legível mantém o texto do alerta. */ }
+      controls.hidden=rows.length<2;
+      track.addEventListener("scroll",update,{passive:true});update();
+    } catch { /* O anúncio permanece legível mesmo sem fotografias. */ }
   }
   async function showSightings(id, ticket, mine = true, searchActive = true) {
     try {
@@ -1040,7 +1052,11 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       ...data.history.map((row) => ({ at: row.created_at, text: `Decisão administrativa: ${row.decision}` })),
     ].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 5);
     const actionForm = (kind, id, decision, title) => `<form class="form local-admin-action" data-kind="${kind}" data-id="${esc(id)}" data-decision="${decision}"><label>${esc(title)}: motivo da decisão *<textarea class="control" name="reason" minlength="10" maxlength="500" required></textarea></label><p class="form-error" role="alert"></p><button class="btn ${decision === "hide" || decision === "suspended" ? "danger" : "secondary"}" type="submit">${esc(title)}</button></form>`;
-    const occurrenceItem = (row) => `<article class="local-admin-item"><h3>${esc(label(row))}</h3><p>${esc(states[row.status] || row.status)} · ${status(row)} · ocorrência cadastrada</p><a class="btn secondary small" href="#admin/ocorrencias/${esc(row.id)}">Ver detalhes</a></article>`;
+    const occurrenceItem = (row) => {
+      const pet=data.pets.find(p=>p.id===row.pet_id), owner=data.users.find(u=>u.id===row.owner_id);
+      const pending=data.reports.filter(report=>report.occurrence_id===row.id && ["open","in_review"].includes(report.report_status)).length;
+      return `<article class="local-admin-item"><h3>${esc(pet?.name && row.type==="lost" ? pet.name+" · "+label(row) : label(row))}</h3><p>${esc(row.type==="found" && row.status==="active" ? "Aguardando responsável" : states[row.status] || row.status)} · ${status(row)} · ${esc(fmtDate(row.created_at,true))}</p><p>Publicado por: ${esc(owner?.name || "Responsável indisponível")}${pending ? ` · ${pending} denúncia(s) pendente(s)` : ""}</p><p class="admin-occurrence-description">${esc((row.description||"").slice(0,180))}</p><a class="btn secondary small" href="#admin/ocorrencias/${esc(row.id)}">Visualizar anúncio</a></article>`;
+    };
     const reportItem = (row) => { const occurrence = data.occurrences.find((item) => item.id === row.occurrence_id); return `<article class="local-admin-item"><h3>${esc(reportCategories[row.category] || row.category)}</h3><p>${esc(label(occurrence || {}))} · ${esc(reportStatuses[row.report_status] || row.report_status)} · ação registrada</p><a class="btn secondary small" href="#admin/denuncias/${esc(row.id)}">Ver detalhes</a></article>`; };
     let content = "";
     if (!section) {
@@ -1063,18 +1079,21 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         : `<div class="admin-content-heading"><h2>Usuários</h2><p>Consulte os usuários cadastrados no sistema.</p></div><div class="local-admin-filters"><label>Buscar por nome<input class="control" data-admin-filter="query" placeholder="Nome"></label><label>Situação<select class="control" data-admin-filter="status"><option value="">Todas</option><option value="active">Ativo</option><option value="suspended">Desativado</option></select></label></div>${data.users.map((row) => `<article class="local-admin-item" data-admin-row data-search="${esc(row.name.toLowerCase())}" data-status="${esc(row.status)}"><h3>${esc(row.name)}</h3><p>${row.status === "active" ? "Ativo" : "Desativado"} · conta cadastrada</p><a class="btn secondary small" href="#admin/usuarios/${esc(row.id)}">Ver detalhes</a></article>`).join("")}<p class="hint" data-admin-empty hidden>Nenhum usuário corresponde aos filtros.</p>`;
     } else if (section === "ocorrencias") {
       const row = data.occurrences.find((item) => item.id === detailId);
-      content = detailId && row ? `<a class="back-link" href="#admin/ocorrencias">‹ Voltar</a><h2>${esc(label(row))}</h2><p>${esc(states[row.status] || row.status)} · ${status(row)} · ocorrência cadastrada</p><p>${esc(row.description || "Sem descrição")}</p><p>${esc(row.public_reference || "Sem referência pública")}</p>${row.visibility === "public" ? actionForm("occurrence", row.id, "hide", "Ocultar publicação") : row.visibility === "under_review" ? actionForm("occurrence", row.id, "restore", "Restaurar publicação") : '<p class="hint">Publicação privada; não há ação de moderação disponível.</p>'}${history}`
-        : `<div class="admin-content-heading"><h2>Ocorrências</h2><p>Inclui publicações ocultas e privadas.</p></div><div class="local-admin-filters"><label>Buscar<input class="control" data-admin-filter="query" placeholder="Cidade, região ou descrição"></label><label>Situação<select class="control" data-admin-filter="status"><option value="">Todas</option>${Object.entries(states).map(([key, value]) => `<option value="${key}">${value}</option>`).join("")}</select></label><label>Tipo<select class="control" data-admin-filter="type"><option value="">Todos</option>${Object.entries(types).map(([key, value]) => `<option value="${key}">${value}</option>`).join("")}</select></label></div>${data.occurrences.map((item) => `<div data-admin-row data-search="${esc(`${label(item)} ${item.description || ""}`.toLowerCase())}" data-status="${esc(item.status)}" data-type="${esc(item.type)}">${occurrenceItem(item)}</div>`).join("") || '<p class="hint">Nenhuma ocorrência local.</p>'}<p class="hint" data-admin-empty hidden>Nenhuma ocorrência corresponde aos filtros.</p>`;
+      const related = row ? data.reports.filter(report=>report.occurrence_id===row.id) : [];
+      const pet = row && data.pets.find(item=>item.id===row.pet_id), owner = row && data.users.find(item=>item.id===row.owner_id);
+      content = detailId && row ? `<a class="back-link" href="#admin/ocorrencias">‹ Voltar</a><div class="admin-content-heading"><h2>Visualização do anúncio</h2><p>Consulte o conteúdo publicado, o responsável e a situação da ocorrência.</p></div><div class="detail-layout admin-alert-detail"><div><div id="real-photo-gallery" class="detail-photo"><span class="photo-placeholder">${icon("paw")}<small>Sem foto</small></span></div></div><div><h3>${esc(pet?.name && row.type==="lost" ? pet.name+" · "+label(row) : label(row))}</h3><div class="fact-line"><span class="tag">${esc(row.type==="found" && row.status==="active" ? "Aguardando responsável" : states[row.status] || row.status)}</span><span class="tag">${status(row)}</span></div><p><strong>Publicado por:</strong> ${esc(owner?.name || "Responsável indisponível")}</p><p><strong>Data:</strong> ${esc(fmtDate(row.last_seen_at,true))}</p><p><strong>Local:</strong> ${esc(row.region)} · ${esc(row.city)}</p><p>${esc(row.public_reference || "Sem referência pública")}</p><h3>Descrição</h3><p class="admin-occurrence-description">${esc(row.description || "Sem descrição")}</p>${row.visibility==="public" ? `<a class="btn secondary" href="#pet/${esc(row.id)}">Abrir anúncio público</a>` : '<p class="hint">Esta publicação não está disponível ao público.</p>'}</div></div><section class="admin-group"><h3>Denúncias vinculadas (${related.length})</h3><p>Para avaliar uma denúncia, acesse o protocolo correspondente.</p>${related.map(reportItem).join("") || '<p class="hint">Nenhuma denúncia vinculada.</p>'}</section><details class="local-admin-item"><summary>Controle de visibilidade da publicação</summary><p>Use esta ação somente quando for necessário intervir diretamente no anúncio, mesmo sem denúncia.</p>${row.visibility === "public" ? actionForm("occurrence", row.id, "hide", "Ocultar publicação") : row.visibility === "under_review" ? actionForm("occurrence", row.id, "restore", "Restaurar publicação") : '<p class="hint">Registro não publicado; nenhuma ação de moderação disponível.</p>'}</details>`
+        : `<div class="admin-content-heading"><h2>Ocorrências</h2><p>Catálogo de anúncios publicados, situação das buscas e controle de visibilidade. As denúncias são avaliadas na área de Denúncias.</p></div><div class="local-admin-filters"><label>Buscar<input class="control" data-admin-filter="query" placeholder="Animal, cidade, região ou descrição"></label><label>Situação<select class="control" data-admin-filter="status"><option value="">Todas</option>${Object.entries(states).map(([key, value]) => `<option value="${key}">${value}</option>`).join("")}</select></label><label>Tipo<select class="control" data-admin-filter="type"><option value="">Todos</option>${Object.entries(types).map(([key, value]) => `<option value="${key}">${value}</option>`).join("")}</select></label></div>${data.occurrences.filter(item=>item.visibility!=="private").map((item) => `<div data-admin-row data-search="${esc(`${label(item)} ${data.pets.find(p=>p.id===item.pet_id)?.name||""} ${item.description || ""}`.toLowerCase())}" data-status="${esc(item.status)}" data-type="${esc(item.type)}">${occurrenceItem(item)}</div>`).join("") || '<p class="hint">Nenhuma ocorrência publicada.</p>'}<p class="hint" data-admin-empty hidden>Nenhuma ocorrência corresponde aos filtros.</p>`;
     } else if (section === "denuncias") {
       const report = data.reports.find((row) => row.id === detailId);
-      content = detailId && report ? `<a class="back-link" href="#admin/denuncias">‹ Voltar</a><h2>Detalhes da denúncia</h2><p><strong>Motivo:</strong> ${esc(reportCategories[report.category] || report.category)}</p><p><strong>Situação:</strong> ${esc(reportStatuses[report.report_status] || report.report_status)}</p><p><strong>Publicação:</strong> <a href="#admin/ocorrencias/${esc(report.occurrence_id)}">Ver ocorrência relacionada</a></p><p>${esc(report.description)}</p>${["open", "in_review"].includes(report.report_status) ? `${report.report_status === "open" ? actionForm("report", report.id, "in_review", "Iniciar análise") : ""}${actionForm("report", report.id, "resolved", "Aprovar denúncia e ocultar ocorrência")}${actionForm("report", report.id, "dismissed", "Rejeitar denúncia")}` : '<p class="notice">Decisão registrada no histórico.</p>'}${history}`
-        : `<div class="admin-content-heading"><h2>Denúncias</h2><p>Acompanhe os registros enviados para análise.</p></div>${data.reports.map(reportItem).join("") || '<p class="hint">Nenhuma denúncia cadastrada.</p>'}`;
+      content = detailId && report ? `<a class="back-link" href="#admin/denuncias">‹ Voltar</a><h2>Detalhes da denúncia</h2><p><strong>Motivo:</strong> ${esc(reportCategories[report.category] || report.category)}</p><p><strong>Situação:</strong> ${esc(reportStatuses[report.report_status] || report.report_status)}</p><p><strong>Publicação:</strong> <a href="#admin/ocorrencias/${esc(report.occurrence_id)}">Visualizar anúncio relacionado</a></p><p>${esc(report.description)}</p>${["open", "in_review"].includes(report.report_status) ? `${report.report_status === "open" ? actionForm("report", report.id, "in_review", "Iniciar análise") : ""}${actionForm("report", report.id, "resolved", "Aprovar denúncia e ocultar ocorrência")}${actionForm("report", report.id, "dismissed", "Rejeitar denúncia")}` : '<p class="notice">Decisão registrada no histórico.</p>'}${history}`
+        : `<div class="admin-content-heading"><h2>Denúncias</h2><p>Fila de relatos enviados por usuários. Analise a denúncia, registre a justificativa e tome uma decisão; o conteúdo do anúncio está em Ocorrências.</p></div>${data.reports.map(reportItem).join("") || '<p class="hint">Nenhuma denúncia cadastrada.</p>'}`;
     } else if (section === "moderacao") {
       const pendingReports = data.reports.filter((row) => ["open", "in_review"].includes(row.report_status));
       const hidden = data.occurrences.filter((row) => row.visibility === "under_review");
       content = `<div class="admin-content-heading"><h2>Central de moderação</h2><p>${pendingReports.length} ${pendingReports.length === 1 ? "denúncia pendente" : "denúncias pendentes"} · ${hidden.length} ${hidden.length === 1 ? "publicação oculta" : "publicações ocultas"}.</p></div><div class="local-admin-filters"><label>Buscar<input class="control" data-admin-filter="query" placeholder="Buscar item"></label><label>Tipo<select class="control" data-admin-filter="type"><option value="">Todos</option><option value="report">Denúncia</option><option value="occurrence">Ocorrência</option></select></label></div>${pendingReports.map((row) => `<div data-admin-row data-type="report" data-search="${esc(`${row.category} ${row.description}`.toLowerCase())}">${reportItem(row)}</div>`).join("")}${hidden.map((row) => `<div data-admin-row data-type="occurrence" data-search="${esc(label(row).toLowerCase())}">${occurrenceItem(row)}</div>`).join("")}${!pendingReports.length && !hidden.length ? '<p class="hint">Nenhum item aguardando moderação.</p>' : ""}<p class="hint" data-admin-empty hidden>Nenhum item corresponde aos filtros.</p>${history}`;
     } else return unavailable("Página administrativa indisponível");
     setPage(`<main class="admin-area local-admin-area" aria-label="Administração">${header}<div class="admin-layout">${nav}<section class="admin-content">${content}</section></div></main>`, "Administração");
+    if(section==="ocorrencias" && detailId) void showPhotos(detailId,ticket,true);
   }
   const adminRoleLabels = Object.freeze({ tutor: "Tutor", colaborador: "Colaborador", parceiro: "Parceiro", moderador: "Moderador", administrador: "Administrador" });
   function adminNavigation(active) {
@@ -2082,7 +2101,10 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     if (!target) return;
     const action = target.dataset.action || target.dataset.navAction;
     try {
-      if (action === "toggle-favorite" && localPreview) {
+      if (action === "gallery-prev" || action === "gallery-next") {
+        const track=target.closest(".bp-photo-gallery")?.querySelector(".bp-photo-track");
+        if(track) track.scrollBy({left:(action==="gallery-next"?1:-1)*track.clientWidth,behavior:"smooth"});
+      } else if (action === "toggle-favorite" && localPreview) {
         if(!user()){sessionStorage.setItem("bp.real.returnTo",location.hash||"#home");navigate("#login");return;}
         if(target.disabled)return;
         target.disabled=true;
