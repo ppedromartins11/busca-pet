@@ -86,7 +86,8 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   function backFromLink(fallback) {
     const previous = history.state?.bpBack;
     if (safeHash(previous) && previous !== currentHash()
-        && (!authRoute(previous) || authRoute(currentHash()))) {
+        && (!authRoute(previous) || authRoute(currentHash()))
+        && (previous === fallback || ["#home", "#meus-animais"].includes(fallback))) {
       history.back();
     } else followLink(fallback);
   }
@@ -1547,7 +1548,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   async function render() {
     const hash = currentHash(), owner = user()?.id || "guest";
     if (renderedOwner && renderedOwner !== owner) { routeDrafts.clear(); returningPet = null; }
-    else if (hash !== renderedHash) rememberScreen();
+    else rememberScreen();
     renderedHash = hash; renderedOwner = owner;
     const dialog = document.querySelector("#real-dialog");
     if (dialog?.open) dialog.close();
@@ -1994,7 +1995,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         const hasSecret = currentForm && [...currentForm.elements].some(field => /password|senha|recovery_code/i.test(field.name || "") && field.value);
         if (hasSecret && hash !== currentHash() && !window.confirm("Ao sair, será necessário digitar a senha ou o código novamente. Deseja continuar?")) return;
         const label = link.textContent.trim();
-        if (link.classList.contains("back-link") || /^(?:‹\\s*)?(?:Voltar\\b|Cancelar$)/i.test(label)) backFromLink(hash);
+        if (link.classList.contains("back-link") || /^(?:‹\s*)?(?:Voltar\b|Cancelar$)/i.test(label)) backFromLink(hash);
         else followLink(hash);
         return;
       }
