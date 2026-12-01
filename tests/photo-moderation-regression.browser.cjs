@@ -179,8 +179,20 @@ const base=process.env.BASE_URL;
    assert.equal((await state()).tutorStatus,"suspended");await decision("user",id,"active");assert.equal((await state()).tutorStatus,"active");
   });
   await logout();await login("tutor@buscapet.test","Minha área");
-  await run("alterar situação do anúncio e reabrir",async()=>{
-   assert.ok(foundId);await route("pet/"+foundId);await page.locator('[data-action=status][data-status=reunited]').click();await page.locator('[data-action=status][data-status=active]').waitFor();await page.locator('[data-action=status][data-status=active]').click();await page.locator('[data-action=status][data-status=reunited]').waitFor();
+  await run("alterar situação do anúncio, bloquear avistamentos e reabrir",async()=>{
+   assert.ok(foundId);await route("pet/"+foundId);
+   for(const status of ["located","reunited","closed"]){
+     await page.locator('[data-action=status][data-status='+status+']').click();
+     await page.locator('[data-action=status][data-status=active]').waitFor();
+     assert.equal(await page.getByRole("link",{name:"Registrar avistamento",exact:true}).count(),0);
+     await page.getByText(/Este alerta não recebe novos avistamentos ou contatos/).waitFor();
+     await route("avistamento/"+foundId);
+     await page.getByRole("heading",{name:"Este alerta não recebe avistamentos"}).waitFor();
+     assert.equal(await page.locator("#real-sighting-form").count(),0);
+     await page.getByRole("link",{name:"Voltar ao alerta"}).click();
+     await page.locator('[data-action=status][data-status=active]').click();
+     await page.getByRole("link",{name:"Registrar avistamento",exact:true}).waitFor();
+   }
   });
   await run("upload de fotografia de animal",async()=>{
    assert.ok(petId);await route("editar-animal/"+petId);const f=page.locator("#real-pet-form");
