@@ -14,9 +14,9 @@ const base=process.env.BASE_URL;
  page.setDefaultTimeout(10000);
  async function run(name,fn){try{await fn();results.push({name,passed:true});console.log("PASS",name);}catch(e){results.push({name,passed:false});console.log("FAIL",name,e.message,(await page.locator("#real-screen").innerText().catch(()=>"")).slice(0,500));}}
  async function route(route){await page.goto(base+"/#"+route);await page.waitForFunction(()=>{const h=document.querySelector("#real-screen h1");return h&&!/^(Carregando|Não foi possível carregar)$/.test(h.textContent.trim());});}
- async function login(email,heading){
+ async function login(email,heading,password="BuscaPet@2026"){
    await route("login");const f=page.locator("#real-login");
-   await f.locator('[name=email]').fill(email);await f.locator('[name=password]').fill("BuscaPet@2026");
+   await f.locator('[name=email]').fill(email);await f.locator('[name=password]').fill(password);
    await f.locator('button[type=submit]').click();await page.getByRole("heading",{name:heading,exact:true}).waitFor();
  }
  async function logout(){await route("minha-conta");await page.locator('#real-screen [data-action=logout]').click();await page.getByRole("heading",{name:"Entre no BuscaPet"}).waitFor();}
@@ -166,6 +166,15 @@ const base=process.env.BASE_URL;
    assert.equal(await page.getByText("Relato privado do colaborador para revisão.",{exact:true}).count(),0);
    await login("tutor@buscapet.test","Minha área");
   });
+  await run("impedir denúncia do próprio anúncio",async()=>{
+   await route("pet/"+lostId);
+   assert.equal(await page.getByRole("link",{name:"Denunciar alerta",exact:true}).count(),0);
+   await page.getByRole("button",{name:"Excluir alerta",exact:true}).waitFor();
+   await route("denunciar/"+lostId);
+   await page.getByRole("heading",{name:"Gerencie seu alerta"}).waitFor();
+   assert.equal(await page.locator("#real-occurrence-report-form").count(),0);
+  });
+  await logout();await login("colaborador-auditoria@exemplo.test","Minha área","Auditoria123!");
   await run("denunciar e impedir duplicidade",async()=>{
    assert.ok(lostId);await route("denunciar/"+lostId);const f=page.locator("#real-occurrence-report-form");
    await f.locator('[name=category]').selectOption("other");await f.locator('[name=description]').fill("Denúncia exclusivamente de auditoria do navegador.");
@@ -180,7 +189,7 @@ const base=process.env.BASE_URL;
    await route("admin/ocorrencias/"+lostId);await decision("occurrence",lostId,"restore");
    assert.equal((await state()).occurrences.find(x=>x.id===lostId).visibility,"public");
   });
-  await logout();await login("tutor@buscapet.test","Minha área");
+  await logout();await login("colaborador-auditoria@exemplo.test","Minha área","Auditoria123!");
   await run("segunda denúncia após decisão anterior",async()=>{
    await route("denunciar/"+lostId);const f=page.locator("#real-occurrence-report-form");
    await f.locator('[name=category]').selectOption("duplicate_occurrence");await f.locator('[name=description]').fill("Segunda denúncia de auditoria após decisão anterior.");
@@ -250,6 +259,19 @@ const base=process.env.BASE_URL;
    await route("animal/"+petId);await page.locator('#pet-photo-gallery [data-action=delete-pet-photo]').first().click();await page.waitForFunction(()=>document.querySelectorAll("#pet-photo-gallery img").length===1);
    await route("pet/"+lostId);await page.locator("#real-photo-gallery img").first().waitFor();
    await page.locator('#real-photo-gallery [data-action=delete-photo]').first().click();await page.locator('#real-dialog').getByRole("button",{name:"Confirmar"}).click();await page.waitForFunction(()=>document.querySelectorAll("#real-photo-gallery img").length===1);
+  });
+  await run("exclusão de anúncio próprio com confirmação e limpeza de vínculos",async()=>{
+   await route("pet/"+foundId);
+   await page.getByRole("button",{name:"Excluir alerta",exact:true}).click();
+   await page.locator("#real-dialog").getByRole("button",{name:"Cancelar",exact:true}).click();
+   assert.ok((await state()).occurrences.some(row=>row.id===foundId));
+   await page.getByRole("button",{name:"Excluir alerta",exact:true}).click();
+   await page.locator("#real-dialog").getByRole("button",{name:"Confirmar",exact:true}).click();
+   await page.getByRole("heading",{name:"Minha área",exact:true}).waitFor();
+   const saved=await state();
+   assert.equal(saved.occurrences.some(row=>row.id===foundId),false);
+   assert.equal(saved.occurrencePoints.some(row=>row.occurrence_id===foundId),false);
+   assert.ok(saved.pets.some(row=>row.id===petId));
   });
   console.log("AUDIT_RESULTS",JSON.stringify(results));console.log("BROWSER_ERRORS",JSON.stringify(errors));
   if(results.some(x=>!x.passed)||errors.length)process.exitCode=1;
