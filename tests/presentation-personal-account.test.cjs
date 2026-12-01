@@ -192,3 +192,20 @@ test("validação de dados, campos obrigatórios, região atômica e filtro geog
  await D.saveOccurrencePublicLocation(alert.id,{latitude:-20.47,longitude:-54.62});
  assert.equal((await D.listPublicMapPoints({occurrenceId:alert.id,limit:1})).length,1);
 });
+
+
+test("cadastro de animais recusa campos inválidos e alteração de propriedade",async()=>{
+ const {A,D,read}=await boot();
+ await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ const count=read().pets.length;
+ await assert.rejects(D.createPet({name:"   ",species:"dog"}),/nome/i);
+ await assert.rejects(D.createPet({name:"Animal",species:"inválida"}),/espécie/);
+ await assert.rejects(D.createPet({name:"Animal",species:"dog",size:"inválido"}),/porte/);
+ assert.equal(read().pets.length,count);
+ const pet=await D.createPet({name:" Animal validado ",species:"dog"});
+ assert.equal(pet.name,"Animal validado");
+ await assert.rejects(D.updatePet(pet.id,{owner_id:"outra-conta"}),/proprietário/);
+ await assert.rejects(D.updatePet(pet.id,{name:""}),/nome/i);
+ assert.equal((await D.getPet(pet.id)).owner_id,pet.owner_id);
+ assert.equal((await D.getPet(pet.id)).name,"Animal validado");
+});
