@@ -19,11 +19,12 @@ export function compareAlerts(reference, candidate, pets = new Map()) {
   if (normalized(reference.region) && normalized(reference.region) === normalized(candidate.region)) {
     score += 2; reasons.push("Mesmo bairro ou região");
   }
-  const a = pets.get(reference.pet_id) || {};
-  const b = pets.get(candidate.pet_id) || {};
-  if (a.species && b.species && a.species !== "other" && a.species === b.species) {
+  const a = reference.type === "found" && reference.found_traits ? reference.found_traits : pets.get(reference.pet_id) || {};
+  const b = candidate.type === "found" && candidate.found_traits ? candidate.found_traits : pets.get(candidate.pet_id) || {};
+  const known = value => ["dog","cat"].includes(value);
+  if (known(a.species) && a.species === b.species) {
     score += 3; reasons.push("Mesma espécie");
-  } else if (a.species && b.species && a.species !== b.species && b.species !== "other") {
+  } else if (known(a.species) && known(b.species) && a.species !== b.species) {
     return null; // incompatibilidade conhecida
   }
   if (a.size && b.size && a.size !== "unknown" && a.size === b.size) {
