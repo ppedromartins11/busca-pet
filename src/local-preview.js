@@ -372,12 +372,19 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     if(!["","female","male","unknown"].includes(sex) || !["","small","medium","large","unknown"].includes(size)) throw Error("Selecione sexo e porte válidos.");
     return {name:requiredText(row.name,80,"Nome ou identificação"),species,sex,size,breed:stringField(row.breed,120,"Raça"),coat_description:stringField(row.coat_description,500,"Pelagem"),distinctive_features:stringField(row.distinctive_features,500,"Características")};
   };
+  // Um encontro descreve um animal observado, não um animal de propriedade da conta.
+  const foundTraits = (input = {}) => {
+    const species=String(input.species || "unknown"), size=String(input.size || "unknown"), sex=String(input.sex || "unknown");
+    if(!["dog","cat","other","unknown"].includes(species) || !["small","medium","large","unknown"].includes(size) || !["female","male","unknown"].includes(sex)) throw Error("Características do animal encontrado inválidas.");
+    return {species,size,sex,breed:stringField(input.breed,120,"Raça"),coat_description:stringField(input.coat_description,500,"Pelagem")};
+  };
+  const traitsFromPet = pet => foundTraits({species:pet?.species || "unknown",size:pet?.size || "unknown",sex:pet?.sex || "unknown",breed:pet?.breed,coat_description:pet?.coat_description});
   const normalizeOccurrence = row => {
     const reward = row.type === "found" ? 0 : (row.reward_cents ?? 0);
     if (!Number.isSafeInteger(reward) || reward < 0 || reward > 100000000) throw Error("Recompensa inválida.");
     const contact = row.contact_enabled === true;
     if (contact && !/^55\d{10,11}$/.test(row.contact_whatsapp || "")) throw Error("Informe um WhatsApp válido com DDD.");
-    const normalized = { pet_id: row.pet_id || null, city: requiredText(row.city,80,"Cidade"),
+    const normalized = { pet_id: row.type === "found" ? null : (row.pet_id || null), ...(row.type === "found" ? {found_traits:foundTraits(row.found_traits)} : {}), city: requiredText(row.city,80,"Cidade"),
       region: requiredText(row.region,100,"Região"), public_reference: stringField(row.public_reference,200,"Referência"),
       last_seen_at: eventDate(row.last_seen_at,"do alerta"), description: requiredText(row.description,2000,"Descrição",10),
       reward_cents: reward, contact_enabled: contact, contact_whatsapp: contact ? row.contact_whatsapp : null };
@@ -629,7 +636,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
         || data.occurrencePhotos.find((item) => item.occurrence_id === row.id);
       return copy({ id: row.id, type: row.type, status: row.status, city: row.city, region: row.region,
         public_reference: row.public_reference, description: row.description, last_seen_at: row.last_seen_at,
-        pet_name: pet?.name || "", species: pet?.species || "", size: pet?.size || "",
+        pet_name: row.type === "found" ? "" : pet?.name || "", species: row.found_traits?.species || pet?.species || "", size: row.found_traits?.size || pet?.size || "",
         contact_whatsapp: row.contact_enabled === true && row.owner_id === currentId() && currentRole() ? row.contact_whatsapp : null,
         photo_path: cover?.storage_path || null });
     },
@@ -685,14 +692,16 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       const owner = requireSession();
       checkPetLink(data, input.pet_id, owner);
       if (!["lost","found"].includes(input.type) || !["public","private"].includes(input.visibility)) throw Error("Tipo ou visibilidade do alerta inválidos.");
-      const row = { ...normalizeOccurrence({...input,status:"active"}), type:input.type, visibility:input.visibility, id: crypto.randomUUID(), owner_id: owner, status: "active", created_at: new Date().toISOString(), updated_at: new Date().toISOString(), is_owner: true };
+      const legacyPet = input.type === "found" && input.pet_id ? data.pets.find(pet=>pet.id===input.pet_id) : null;
+      const row = { ...normalizeOccurrence({...input,found_traits:input.found_traits || (legacyPet ? traitsFromPet(legacyPet) : undefined),status:"active"}), type:input.type, visibility:input.visibility, id: crypto.randomUUID(), owner_id: owner, status: "active", created_at: new Date().toISOString(), updated_at: new Date().toISOString(), is_owner: true };
       data.occurrences.push(row); write(data); return copy(row);
     },
     async updateOccurrence(id, patch) {
       const data=read(), row=found(mine(data.occurrences,id),"Alerta");
       if (["id","owner_id","status","visibility","type","created_at","is_owner"].some(key=>Object.hasOwn(patch,key))) throw Error("Use a operação específica para alterar a situação do alerta.");
       checkPetLink(data,patch.pet_id,row.owner_id);
-      const normalized=normalizeOccurrence({...row,...patch});
+      const legacyPet=row.type==="found" && row.pet_id ? data.pets.find(pet=>pet.id===row.pet_id) : null;
+      const normalized=normalizeOccurrence({...row,...patch,found_traits:patch.found_traits || row.found_traits || (legacyPet ? traitsFromPet(legacyPet) : undefined)});
       Object.assign(row,normalized,{updated_at:new Date().toISOString()}); write(data);
       return {...copy(row),is_owner:true};
     },
