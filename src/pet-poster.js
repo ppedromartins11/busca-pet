@@ -90,8 +90,8 @@ export function drawPoster(canvas, row, image = null, includePhone = false) {
   ctx.fillRect(0, 1204, 1080, 146);
   ctx.fillStyle = "#39224e";
   ctx.font = "bold 35px Arial, sans-serif";
-  ctx.fillText(copy.phone ? "CONTATO DO RESPONSÁVEL" : "COMPARTILHE ESTE CARTAZ", 72, 1260);
+  ctx.fillText(row.assessment_record ? "ACERVO ACADÊMICO" : copy.phone ? "CONTATO DO RESPONSÁVEL" : "COMPARTILHE ESTE CARTAZ", 72, 1260);
   ctx.font = copy.phone ? "bold 48px Arial, sans-serif" : "30px Arial, sans-serif";
-  ctx.fillText(copy.phone || (row.type === "found" ? "É seu animal? Consulte o alerta no BuscaPet." : "Ajude a divulgar este alerta na sua região."), 72, 1311);
+  ctx.fillText(row.assessment_record ? "Registro de referência · não é um alerta real." : copy.phone || (row.type === "found" ? "É seu animal? Consulte o alerta no BuscaPet." : "Ajude a divulgar este alerta na sua região."), 72, 1311);
   return canvas;
 }
