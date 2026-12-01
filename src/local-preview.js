@@ -836,6 +836,24 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       if (sighting.status !== "reviewed") throw Error("Revise o avistamento antes de publicar a região.");
       point.approved_by_tutor = approved === true; write(data); return copy(point);
     },
+    async listAdminOccurrencePhotos(id) {
+      requireAdmin();
+      const data=read();
+      found(data.occurrences.find(row=>row.id===id && ["public","under_review"].includes(row.visibility)),"Alerta");
+      return copy(data.occurrencePhotos.filter(row=>row.occurrence_id===id).sort((a,b)=>Number(b.is_cover)-Number(a.is_cover)));
+    },
+    async downloadAdminOccurrencePhoto(id,path) {
+      const rows=await store.listAdminOccurrencePhotos(id);
+      found(rows.find(row=>row.storage_path===path),"Fotografia");
+      if(Object.hasOwn(demoPhotos,path)) {
+        const response=await fetch(demoPhotos[path]);
+        if(!response.ok) throw Error("Fotografia indisponível.");
+        return response.blob();
+      }
+      const blob=await photoOperation("readonly",photoStore=>photoStore.get(path));
+      if(!(blob instanceof Blob)) throw Error("Fotografia local indisponível.");
+      return blob;
+    },
     async listPhotos(id) {
       const data = read(), occurrence = data.occurrences.find((row) => row.id === id);
       if (!occurrence || (occurrence.visibility !== "public" && occurrence.owner_id !== (currentRole() ? currentId() : null))) return [];
