@@ -926,6 +926,27 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       const row = { id: crypto.randomUUID(), occurrence_id: id, reporter_id: requireSession(), category, description: description.trim(), report_status: "open", created_at: new Date().toISOString(), test_record: true };
       data.reports.push(row); write(data); return copy(row);
     },
+    async listAdminOccurrencePhotos(id) {
+      requireAdmin();
+      const data=read();
+      found(data.occurrences.find(row=>row.id===id && row.visibility!=="private"),"Alerta");
+      return copy(data.occurrencePhotos.filter(row=>row.occurrence_id===id).sort((a,b)=>Number(b.is_cover)-Number(a.is_cover)));
+    },
+    async downloadAdminOccurrencePhoto(id, photoId) {
+      requireAdmin();
+      const data=read();
+      found(data.occurrences.find(row=>row.id===id && row.visibility!=="private"),"Alerta");
+      const photo=found(data.occurrencePhotos.find(row=>row.occurrence_id===id && row.id===photoId),"Fotografia");
+      if(Object.hasOwn(demoPhotos,photo.storage_path)) {
+        const response=await fetch(demoPhotos[photo.storage_path]);
+        if(!response.ok) throw Error("Fotografia indisponível.");
+        return response.blob();
+      }
+      const blob=await photoOperation("readonly",store=>store.get(photo.storage_path));
+      requireAdmin();
+      if(!(blob instanceof Blob)) throw Error("Fotografia indisponível.");
+      return blob;
+    },
     async localAdminSnapshot() {
       requireAdmin();
       const data = read();
