@@ -153,3 +153,15 @@ test("regras de busca: estados, avistamentos, privacidade e vínculos",async()=>
   await assert.rejects(D.setOccurrenceStatus(alert.id,"closed"),/moderação/);
   await assert.rejects(D.createSighting({occurrence_id:alert.id,description:"Relato em publicação oculta"}),/busca ativa/);
 });
+
+test("animal encontrado exige contato autorizado e não aceita avistamento ou recompensa",async()=>{
+ const {A,D}=await boot();await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ const input={type:"found",visibility:"public",city:"Campo Grande",region:"Centro",description:"Animal encontrado aguardando tutor"};
+ await assert.rejects(D.createOccurrence(input),/WhatsApp/);
+ const row=await D.createOccurrence({...input,contact_enabled:true,contact_whatsapp:"5567999990000",reward_cents:1000});
+ assert.equal(row.reward_cents,0);
+ await assert.rejects(D.createSighting({occurrence_id:row.id,description:"Avistamento indevido"}),/desaparecidos/);
+ await assert.rejects(D.updateOccurrence(row.id,{contact_enabled:false}),/WhatsApp/);
+ await D.saveOccurrencePublicLocation(row.id,{latitude:-20.4,longitude:-54.6});
+ assert.equal((await D.listPublicMapPoints({occurrenceId:row.id}))[0].title,"Região onde foi encontrado");
+});
