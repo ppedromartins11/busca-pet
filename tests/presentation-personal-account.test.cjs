@@ -109,7 +109,7 @@ test("recompensas em centavos e valores inválidos",async()=>{
 
 
 test("regras de busca: estados, avistamentos, privacidade e vínculos",async()=>{
-  const {A,D}=await boot();
+  const {A,D,read,localStorage}=await boot();
   await A.signIn("tutor@buscapet.test","BuscaPet@2026");
   const pet=await D.createPet({name:"Animal Regras",species:"dog"});
   const input={pet_id:pet.id,type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",last_seen_at:new Date().toISOString(),description:"Animal desaparecido em busca ativa"};
@@ -127,8 +127,15 @@ test("regras de busca: estados, avistamentos, privacidade e vínculos",async()=>
   }
   await assert.rejects(D.updateOccurrence(alert.id,{status:"closed"}),/operação específica/);
   await assert.rejects(D.createOccurrence({...input,type:"invalid"}),/Tipo ou visibilidade/);
-  const privateAlert=await D.createOccurrence({...input,visibility:"private"});
+  await assert.rejects(D.createOccurrence({...input,visibility:"private"}),/Novos alertas são públicos/);
+  const privateAlert=await D.createOccurrence(input);
+  const legacy=read();legacy.occurrences.find(row=>row.id===privateAlert.id).visibility="private";
+  localStorage.setItem("bp.modern-preview.v1",JSON.stringify(legacy));
   await assert.rejects(D.createSighting({occurrence_id:privateAlert.id,description:"Relato privado"}),/busca ativa/);
+  await D.updateOccurrence(privateAlert.id,{description:"Registro anterior ainda não publicado."});
+  assert.equal((await D.getOccurrence(privateAlert.id)).visibility,"private");
+  await D.updateOccurrence(privateAlert.id,{}, {publish:true});
+  assert.equal((await D.getOccurrence(privateAlert.id)).visibility,"public");
   await D.approveSightingRegion(sight.id);
   await assert.rejects(D.saveSightingPublicLocation(sight.id,{latitude:-20.3,longitude:-54.5}),/já foi analisado/);
   await D.setOccurrenceStatus(alert.id,"located");
@@ -255,4 +262,16 @@ test("duas sessões sobre o mesmo armazenamento preservam cadastros e alteraçõ
  await second.D.updatePet(two.id,{coat_description:"Cinza"});
  assert.equal((await second.D.getPet(one.id)).coat_description,"Caramelo");
  assert.equal((await first.D.getPet(two.id)).coat_description,"Cinza");
+});
+
+
+test("novos anúncios são sempre públicos, sem escolha de visibilidade",async()=>{
+ const {A,D}=await boot();await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ const input={type:"lost",city:"Campo Grande",region:"Centro",last_seen_at:new Date().toISOString(),description:"Animal desaparecido próximo ao parque."};
+ assert.equal((await D.createOccurrence(input)).visibility,"public");
+ await assert.rejects(D.createOccurrence({...input,visibility:"private"}),/Novos alertas são públicos/);
+ await assert.rejects(D.createOccurrence({...input,visibility:"under_review"}),/Novos alertas são públicos/);
+ await assert.rejects(D.createOccurrence({...input,type:"found"}),/WhatsApp/);
+ const found=await D.createOccurrence({...input,type:"found",contact_enabled:true,contact_whatsapp:"5567999990000"});
+ assert.equal(found.visibility,"public");
 });
