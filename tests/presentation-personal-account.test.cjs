@@ -106,3 +106,50 @@ test("recompensas em centavos e valores inválidos",async()=>{
   assert.match(rewardLabel(125050),/1\.250,50/);
   for(const value of [0,-1,NaN,Infinity,1.5,"100",100000001])assert.equal(rewardLabel(value),"");
 });
+
+
+test("regras de busca: estados, avistamentos, privacidade e vínculos",async()=>{
+  const {A,D}=await boot();
+  await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+  const pet=await D.createPet({name:"Animal Regras",species:"dog"});
+  const input={pet_id:pet.id,type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",description:"Animal desaparecido em busca ativa"};
+  const alert=await D.createOccurrence(input);
+  const sight=await D.createSighting({occurrence_id:alert.id,description:"Relato de avistamento válido"});
+  await D.saveSightingPublicLocation(sight.id,{latitude:-20.4,longitude:-54.6});
+  for(const status of ["located","reunited","closed"]){
+    await D.setOccurrenceStatus(alert.id,status);
+    await assert.rejects(D.createSighting({occurrence_id:alert.id,description:"Novo relato indevido"}),/busca ativa/);
+    await assert.rejects(D.approveSightingRegion(sight.id),/busca ativa/);
+    await assert.rejects(D.reviewSighting(sight.id,"reviewed"),/busca ativa/);
+    await assert.rejects(D.saveSightingPublicLocation(sight.id,{latitude:-20.4,longitude:-54.6}),/busca ativa/);
+    assert.equal((await D.listSightings(alert.id)).length,1);
+    await D.setOccurrenceStatus(alert.id,"active");
+  }
+  await assert.rejects(D.updateOccurrence(alert.id,{status:"closed"}),/operação específica/);
+  await assert.rejects(D.createOccurrence({...input,type:"invalid"}),/Tipo ou visibilidade/);
+  const privateAlert=await D.createOccurrence({...input,visibility:"private"});
+  await assert.rejects(D.createSighting({occurrence_id:privateAlert.id,description:"Relato privado"}),/busca ativa/);
+  await D.approveSightingRegion(sight.id);
+  await assert.rejects(D.saveSightingPublicLocation(sight.id,{latitude:-20.3,longitude:-54.5}),/já foi analisado/);
+  await D.setOccurrenceStatus(alert.id,"located");
+  await assert.rejects(D.setOccurrenceStatus(alert.id,"closed"),/Reabra/);
+  await D.setSightingPublication(sight.id,false);
+  await assert.rejects(D.setSightingPublication(sight.id,true),/busca ativa/);
+  await D.setOccurrenceStatus(alert.id,"active");
+  await D.setSightingPublication(sight.id,true);
+  await assert.rejects(D.createSighting({occurrence_id:alert.id,observed_at:"2099-01-01",description:"Data futura"}),/data/);
+  await assert.rejects(D.saveOccurrencePublicLocation(alert.id,{latitude:100,longitude:0}),/Região inválida/);
+  await A.signOut();
+  await signup(A,"regras-outra@exemplo.test");
+  await login(A,"regras-outra@exemplo.test");
+  await assert.rejects(D.createOccurrence(input),/animais da sua conta/);
+  await assert.rejects(D.updateOccurrence(alert.id,{description:"Alteração indevida"}),/não encontrado/);
+  await assert.rejects(D.setOccurrenceStatus(alert.id,"closed"),/não encontrado/);
+  await assert.rejects(D.approveSightingRegion(sight.id),/não encontrado/);
+  await A.signOut();
+  await A.signIn("admin@buscapet.test","BuscaPet@2026");
+  await D.localAdminAction("occurrence",alert.id,"hide","Ocultar publicação para análise.");
+  await A.signOut();await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+  await assert.rejects(D.setOccurrenceStatus(alert.id,"closed"),/moderação/);
+  await assert.rejects(D.createSighting({occurrence_id:alert.id,description:"Relato em publicação oculta"}),/busca ativa/);
+});
