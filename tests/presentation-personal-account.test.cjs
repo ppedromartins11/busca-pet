@@ -229,3 +229,30 @@ test("encontro independente: características persistidas sem cadastrar um anima
  assert.ok(compareAlerts(lost,{...row,id:"found"},new Map([["cat-pet",{species:"cat",size:"small"}]])));
  assert.equal(compareAlerts(lost,{...row,id:"found",found_traits:{species:"dog"}},new Map([["cat-pet",{species:"cat"}]])),null);
 });
+
+
+test("falha de armazenamento: operação recusada preserva registros existentes",async()=>{
+ const local=storage();
+ const {A,D,read}=await boot(local);
+ await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ const before=JSON.stringify(read());
+ const original=local.setItem;
+ local.setItem=()=>{throw Error("QuotaExceededError");};
+ await assert.rejects(D.createPet({name:"Animal sem espaço",species:"dog"}),/armazenamento.*cheio ou indisponível/);
+ assert.equal(JSON.stringify(read()),before);
+ local.setItem=original;
+ const pet=await D.createPet({name:"Animal após recuperação",species:"dog"});
+ assert.equal((await D.getPet(pet.id)).name,"Animal após recuperação");
+});
+
+test("duas sessões sobre o mesmo armazenamento preservam cadastros e alterações sequenciais",async()=>{
+ const shared=storage(),first=await boot(shared),second=await boot(shared);
+ await first.A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ await second.A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ const one=await first.D.createPet({name:"Animal primeira aba",species:"dog"});
+ const two=await second.D.createPet({name:"Animal segunda aba",species:"cat"});
+ await first.D.updatePet(one.id,{coat_description:"Caramelo"});
+ await second.D.updatePet(two.id,{coat_description:"Cinza"});
+ assert.equal((await second.D.getPet(one.id)).coat_description,"Caramelo");
+ assert.equal((await first.D.getPet(two.id)).coat_description,"Cinza");
+});
