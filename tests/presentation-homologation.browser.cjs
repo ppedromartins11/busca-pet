@@ -419,6 +419,25 @@ async function assertNavigation(page, width, admin = false) {
       await page.goto(visitEvaluation("admin/ocorrencias/90000000-0000-4000-8000-000000000059"));
       await page.locator("#real-photo-gallery img").first().waitFor();
       await page.waitForFunction(()=>document.querySelector("#real-photo-gallery img")?.naturalWidth>0);
+      const snapshot = await page.evaluate(()=>window.BPRemoteStore.localAdminSnapshot());
+      for(const row of snapshot.occurrences){
+        await page.goto(visitEvaluation("admin/ocorrencias/"+row.id));
+        await page.getByRole("heading",{name:"Visualização do anúncio"}).waitFor();
+        await page.waitForFunction(()=>document.querySelector("#real-photo-gallery img")?.naturalWidth>0);
+      }
+      for(const report of snapshot.reports){
+        await page.goto(visitEvaluation("admin/denuncias/"+report.id));
+        await page.getByRole("heading",{name:"Detalhes da denúncia"}).waitFor();
+        await page.getByRole("link",{name:"Visualizar anúncio relacionado"}).click();
+        await page.getByRole("heading",{name:"Visualização do anúncio"}).waitFor();
+        await page.locator(".admin-content .back-link").click();
+        await page.waitForURL("**/#admin/denuncias/"+report.id);
+      }
+      for(const route of ["admin/usuarios","admin/ocorrencias","admin/denuncias","admin/moderacao","admin/empresas"]){
+        await page.goto(visitEvaluation(route));
+        await page.locator(".admin-content h2").first().waitFor();
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      }
       await page.goto(visitEvaluation("admin/empresas"));
       await page.getByText("Trilha Canina",{exact:true}).waitFor();
       await page.goto(visitEvaluation("admin/usuarios/90000000-0000-4000-8000-000000000001"));
