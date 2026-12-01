@@ -31,10 +31,6 @@ const images=[
     "https://www.pexels.com/photo/brown-dog-lying-outdoors-in-summer-landscape-35626991/"
   ],
   [
-    "16621947",
-    "https://www.pexels.com/photo/dog-on-black-background-16621947/"
-  ],
-  [
     "18113135",
     "https://www.pexels.com/photo/white-and-brown-dog-18113135/"
   ],
