@@ -176,7 +176,13 @@ const base=process.env.BASE_URL;
   });
   await logout();await login("admin@buscapet.test","Administração");
   await run("iniciar análise, aprovar denúncia e restaurar publicação",async()=>{
-   assert.ok(reportId);await route("admin/denuncias/"+reportId);await decision("report",reportId,"in_review");await decision("report",reportId,"resolved");
+   assert.ok(reportId);await route("admin/denuncias/"+reportId);
+   await page.getByRole("link",{name:"Visualizar anúncio relacionado"}).click();
+   await page.getByRole("heading",{name:"Visualização do anúncio"}).waitFor();
+   await page.getByRole("link",{name:"Abrir anúncio público"}).waitFor();
+   await page.locator(".admin-content .back-link").click();
+   await page.waitForURL("**/#admin/denuncias/"+reportId);
+   await decision("report",reportId,"in_review");await decision("report",reportId,"resolved");
    assert.equal((await state()).occurrences.find(x=>x.id===lostId).visibility,"under_review");
    await route("admin/ocorrencias/"+lostId);await decision("occurrence",lostId,"restore");
    assert.equal((await state()).occurrences.find(x=>x.id===lostId).visibility,"public");
