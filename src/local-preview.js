@@ -675,6 +675,14 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       found(mine(data.occurrences, id), "Alerta");
       return copy(data.sightings.filter((row) => row.occurrence_id === id));
     },
+    async listVisibleSightings(id) {
+      const data = read(), viewer = currentRole() ? currentId() : null;
+      const occurrence = data.occurrences.find(row => row.id === id);
+      if (!occurrence || (occurrence.visibility !== "public" && occurrence.owner_id !== viewer)) return [];
+      const owner = Boolean(viewer && occurrence.owner_id === viewer);
+      return copy(data.sightings.filter(row => row.occurrence_id === id && (owner || (viewer && row.reporter_id === viewer) || (occurrence.visibility === "public" && row.status === "reviewed" && data.sightingPoints.some(point => point.sighting_id === row.id && point.approved_by_tutor))))
+        .map(row => owner || (viewer && row.reporter_id === viewer) ? row : {id:row.id, occurrence_id:row.occurrence_id, observed_at:row.observed_at, status:row.status, area_description:data.sightingPoints.find(point=>point.sighting_id===row.id)?.public_description || "Região aproximada", description:"Região autorizada pelo tutor.", direction:""}));
+    },
     async createSighting(input) {
       const data = read(); found(data.occurrences.find((row) => row.id === input.occurrence_id && row.visibility === "public" && row.status === "active"), "Alerta disponível para avistamento");
       const row = { ...input, id: crypto.randomUUID(), reporter_id: requireSession(), status: "pending", created_at: new Date().toISOString() };
@@ -686,6 +694,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
         const sighting = data.sightings.find((row) => row.id === point.sighting_id);
         const occurrence = data.occurrences.find((row) => row.id === sighting?.occurrence_id);
         return occurrence && ((currentRole() && occurrence.owner_id === currentId())
+          || (currentRole() && sighting.reporter_id === currentId() && occurrence.visibility === "public")
           || (occurrence.visibility === "public" && sighting.status === "reviewed" && point.approved_by_tutor));
       };
       return copy(data.sightingPoints.filter((point) => ids.includes(point.sighting_id) && authorized(point)));
@@ -696,6 +705,14 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       data.sightingPoints = data.sightingPoints.filter((point) => point.sighting_id !== id);
       const row = { sighting_id: id, latitude: point.latitude, longitude: point.longitude, radius_m: 900, public_description: point.description || "", approved_by_tutor: false };
       data.sightingPoints.push(row); write(data); return copy(row);
+    },
+    async approveSightingRegion(id) {
+      const data = read();
+      const sighting = found(data.sightings.find(row => row.id === id), "Avistamento");
+      found(mine(data.occurrences, sighting.occurrence_id), "Alerta");
+      const point = found(data.sightingPoints.find(row => row.sighting_id === id), "Região");
+      if (sighting.status === "rejected") throw Error("Este relato foi rejeitado.");
+      sighting.status = "reviewed"; point.approved_by_tutor = true; write(data); return copy(point);
     },
     async reviewSighting(id, status) {
       const data = read(); const row = found(data.sightings.find((item) => item.id === id), "Avistamento");
