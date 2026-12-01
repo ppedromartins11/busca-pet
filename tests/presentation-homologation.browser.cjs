@@ -129,7 +129,8 @@ async function assertNavigation(page, width, admin = false) {
             await reg.locator('[data-legal="'+legal+'"]').click();
             await page.locator("#real-dialog[open]").waitFor();
             assert.equal(new URL(page.url()).hash,"#registro");
-            await page.locator("#real-dialog").getByRole("button",{name:"Voltar",exact:true}).click();
+            if (legal === "termos") await page.locator("#real-dialog").getByRole("button",{name:"Voltar",exact:true}).click();
+            else await page.goBack();
             await page.locator("#real-dialog[open]").waitFor({state:"hidden"});
             assert.equal(await reg.locator('[name=name]').inputValue(),"Pessoa Cadastro");
             assert.equal(await reg.locator('[name=email]').inputValue(),"navegacao@exemplo.test");
@@ -189,6 +190,16 @@ async function assertNavigation(page, width, admin = false) {
           await alert.locator('[data-action="discard-draft"]').click();
           await page.waitForFunction(()=>document.querySelector('#real-occurrence-form [name=city]')?.value==="");
           console.log("Cadastro de animal durante publicação: retorno, campos, foto e região preservados.");
+          await page.goto(visit("home"));
+          const query=page.locator("#real-query");
+          await query.fill("Hex");
+          await page.locator("[data-occurrence-card]:not([hidden]) .card-link").first().click();
+          await page.locator(".detail-layout .fact-line").first().waitFor();
+          await page.getByRole("link",{name:/Voltar aos alertas/}).click();
+          await page.waitForURL("**/#home");
+          assert.equal(await query.inputValue(),"Hex");
+          console.log("Retorno da ficha do alerta preserva pesquisa.");
+
         }
 
         if (width === 390) {
