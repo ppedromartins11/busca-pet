@@ -356,6 +356,34 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
   const validateFoundContact = row => {
     if (row.type === "found" && row.visibility === "public" && row.status === "active" && (row.contact_enabled !== true || !/^55\d{10,11}$/.test(row.contact_whatsapp || ""))) throw Error("Informe um WhatsApp válido e autorize o contato para publicar um animal encontrado.");
   };
+  const requiredText = (value, max, label, min = 1) => {
+    const result = stringField(value, max, label);
+    if (result.length < min) throw Error("Informe " + label.toLowerCase() + " com pelo menos " + min + " caractere(s).");
+    return result;
+  };
+  const eventDate = (value, label) => {
+    const time = typeof value === "string" && value.trim() ? Date.parse(value) : NaN;
+    if (!Number.isFinite(time) || time > Date.now() + 60000) throw Error("A data " + label + " deve ser válida e não pode estar no futuro.");
+    return new Date(time).toISOString();
+  };
+  const normalizeOccurrence = row => {
+    const reward = row.type === "found" ? 0 : (row.reward_cents ?? 0);
+    if (!Number.isSafeInteger(reward) || reward < 0 || reward > 100000000) throw Error("Recompensa inválida.");
+    const contact = row.contact_enabled === true;
+    if (contact && !/^55\d{10,11}$/.test(row.contact_whatsapp || "")) throw Error("Informe um WhatsApp válido com DDD.");
+    const normalized = { pet_id: row.pet_id || null, city: requiredText(row.city,80,"Cidade"),
+      region: requiredText(row.region,100,"Região"), public_reference: stringField(row.public_reference,200,"Referência"),
+      last_seen_at: eventDate(row.last_seen_at,"do alerta"), description: requiredText(row.description,2000,"Descrição",10),
+      reward_cents: reward, contact_enabled: contact, contact_whatsapp: contact ? row.contact_whatsapp : null };
+    validateFoundContact({...row,...normalized});
+    return normalized;
+  };
+  const normalizeSighting = input => ({
+    occurrence_id: input.occurrence_id, observed_at: eventDate(input.observed_at,"do avistamento"),
+    area_description: requiredText(input.area_description,200,"Área aproximada"),
+    direction: stringField(input.direction,200,"Direção"),
+    description: requiredText(input.description,2000,"Descrição",5),
+  });
   const checkPetLink = (data, petId, ownerId) => {
     if (petId && !data.pets.some(pet => pet.id === petId && pet.owner_id === ownerId))
       throw Error("Vincule apenas animais da sua conta.");
@@ -404,9 +432,16 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       storage_path: `local/${crypto.randomUUID()}`, mime_type: file.type, byte_size: file.size,
       created_at: new Date().toISOString(), is_cover: siblings.length === 0 };
     await photoOperation("readwrite", (store) => store.put(file, row.storage_path));
-    data[collection].push(row);
-    try { write(data); }
-    catch (error) { await photoOperation("readwrite", (store) => store.delete(row.storage_path)); throw error; }
+    try {
+      // Releia após a operação assíncrona: outra aba pode ter alterado os registros.
+      const latest=read();
+      if (requireSession() !== row.uploaded_by) throw Error("A conta mudou durante o envio da foto.");
+      found(mine(latest[parentKey === "pet_id" ? "pets" : "occurrences"],parentId),"Registro");
+      const current=latest[collection].filter(photo=>photo[parentKey]===parentId);
+      if(current.length>=5) throw Error("O limite é de cinco fotografias por registro.");
+      row.is_cover=current.length===0;
+      latest[collection].push(row); write(latest);
+    } catch (error) { await photoOperation("readwrite", (store) => store.delete(row.storage_path)); throw error; }
     return copy(row);
   };
   const removePhoto = async (collection, id) => {
@@ -640,18 +675,16 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       const owner = requireSession();
       checkPetLink(data, input.pet_id, owner);
       if (!["lost","found"].includes(input.type) || !["public","private"].includes(input.visibility)) throw Error("Tipo ou visibilidade do alerta inválidos.");
-      const row = { ...input, id: crypto.randomUUID(), owner_id: owner, status: "active", created_at: new Date().toISOString(), updated_at: new Date().toISOString(), is_owner: true };
-      if(row.type === "found") row.reward_cents = 0;
-      validateFoundContact(row);
+      const row = { ...normalizeOccurrence({...input,status:"active"}), type:input.type, visibility:input.visibility, id: crypto.randomUUID(), owner_id: owner, status: "active", created_at: new Date().toISOString(), updated_at: new Date().toISOString(), is_owner: true };
       data.occurrences.push(row); write(data); return copy(row);
     },
     async updateOccurrence(id, patch) {
       const data=read(), row=found(mine(data.occurrences,id),"Alerta");
       if (["id","owner_id","status","visibility","type","created_at","is_owner"].some(key=>Object.hasOwn(patch,key))) throw Error("Use a operação específica para alterar a situação do alerta.");
       checkPetLink(data,patch.pet_id,row.owner_id);
-      if(row.type==="found") patch={...patch,reward_cents:0};
-      validateFoundContact({...row,...patch});
-      return { ...update("occurrences", id, patch, "Alerta"), is_owner: true };
+      const normalized=normalizeOccurrence({...row,...patch});
+      Object.assign(row,normalized,{updated_at:new Date().toISOString()}); write(data);
+      return {...copy(row),is_owner:true};
     },
     async setOccurrenceStatus(id, status) {
       const data=read(), row=found(mine(data.occurrences,id),"Alerta");
@@ -703,7 +736,18 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
           city: occurrence.city, region: occurrence.region, title: "Região de avistamento",
           event_at: sighting.observed_at, occurrence_status: occurrence.status, description: point.public_description }];
       });
-      return copy([...occurrencePoints, ...sightingPoints]);
+      const all = [...occurrencePoints, ...sightingPoints];
+      const center = filters.center;
+      const radians = value => value * Math.PI / 180;
+      const inArea = point => {
+        if (!center) return true;
+        if (![center.latitude,center.longitude,center.radius_m].every(Number.isFinite) || center.radius_m <= 0) return false;
+        const lat = radians(point.latitude-center.latitude), lng = radians(point.longitude-center.longitude);
+        const a = Math.sin(lat/2)**2 + Math.cos(radians(center.latitude))*Math.cos(radians(point.latitude))*Math.sin(lng/2)**2;
+        return 6371000*2*Math.asin(Math.sqrt(Math.min(1,Math.max(0,a)))) <= center.radius_m + (point.radius_m || 0);
+      };
+      const limit = Number.isSafeInteger(filters.limit) && filters.limit>0 ? Math.min(500,filters.limit) : 200;
+      return copy(all.filter(inArea).slice(0,limit));
     },
     async listSightings(id) {
       const data = read();
@@ -718,10 +762,14 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       return copy(data.sightings.filter(row => row.occurrence_id === id && (owner || (viewer && row.reporter_id === viewer) || (occurrence.visibility === "public" && row.status === "reviewed" && data.sightingPoints.some(point => point.sighting_id === row.id && point.approved_by_tutor))))
         .map(row => owner || (viewer && row.reporter_id === viewer) ? row : {id:row.id, occurrence_id:row.occurrence_id, observed_at:row.observed_at, status:row.status, area_description:data.sightingPoints.find(point=>point.sighting_id===row.id)?.public_description || "Região aproximada", description:"Região autorizada pelo tutor.", direction:""}));
     },
-    async createSighting(input) {
+    async createSighting(input, region = null) {
       const data = read(); requireOpenSearch(data.occurrences.find(row => row.id === input.occurrence_id));
-      if (input.observed_at && (!Number.isFinite(Date.parse(input.observed_at)) || Date.parse(input.observed_at)>Date.now()+60000)) throw Error("A data do avistamento deve ser válida e não pode estar no futuro.");
-      const row = { ...input, id: crypto.randomUUID(), reporter_id: requireSession(), status: "pending", created_at: new Date().toISOString() };
+      const row = { ...normalizeSighting(input), id: crypto.randomUUID(), reporter_id: requireSession(), status: "pending", created_at: new Date().toISOString() };
+      if(region) {
+        checkPoint(region);
+        if(region.consent !== true) throw Error("Autorize a divulgação da região aproximada.");
+        data.sightingPoints.push({sighting_id:row.id,latitude:region.latitude,longitude:region.longitude,radius_m:900,public_description:stringField(region.description,200,"Referência pública"),approved_by_tutor:false});
+      }
       data.sightings.push(row); write(data); return copy(row);
     },
     async listSightingPublicLocations(ids) {
