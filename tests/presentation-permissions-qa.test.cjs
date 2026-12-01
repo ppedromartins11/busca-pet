@@ -62,9 +62,12 @@ test("fotos e coordenadas privadas permanecem sob a identidade proprietária", a
   const ownPhotos = await app.store.listPetPhotos(petId);
   assert.equal(ownPhotos.length, 1);
   const privateRow = await app.store.createOccurrence({
-    type: "lost", visibility: "private", city: "Campo Grande", region: "Centro",
+    type: "lost", visibility: "public", city: "Campo Grande", region: "Centro",
     description: "Dados privados de um alerta", last_seen_at: new Date().toISOString(),
   });
+  const legacy = JSON.parse(app.localStorage.getItem("bp.modern-preview.v1"));
+  legacy.occurrences.find(row=>row.id===privateRow.id).visibility="private";
+  app.localStorage.setItem("bp.modern-preview.v1",JSON.stringify(legacy));
   await app.store.saveOccurrencePublicLocation(privateRow.id, {
     latitude: -20.45, longitude: -54.61, description: "Região privada",
   });
