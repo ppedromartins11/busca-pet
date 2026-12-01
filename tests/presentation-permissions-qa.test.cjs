@@ -135,3 +135,19 @@ test("textos da demonstração são naturais e a migração não altera conteúd
     "Texto escrito por um tutor e mantido após a atualização.");
   assert.equal(JSON.parse(app.localStorage.getItem(key)).copyPolishVersion, 1);
 });
+
+
+test("galeria administrativa exige permissão e mantém anúncio oculto fora do público",async()=>{
+ const app=create();await tutor(app);
+ await assert.rejects(app.store.listAdminOccurrencePhotos(lostId));
+ await app.auth.signOut();await admin(app);
+ const photos=await app.store.listAdminOccurrencePhotos(lostId);
+ assert.ok(photos.length>0);
+ assert.ok(await app.store.downloadAdminOccurrencePhoto(lostId,photos[0].storage_path));
+ await app.store.localAdminAction("occurrence",lostId,"hide","Análise administrativa da publicação.");
+ assert.equal((await app.store.listAdminOccurrencePhotos(lostId)).length,photos.length);
+ await app.auth.signOut();
+ assert.equal(await app.store.getOccurrence(lostId),null);
+ assert.equal((await app.store.listPhotos(lostId)).length,0);
+ await assert.rejects(app.store.downloadAdminOccurrencePhoto(lostId,photos[0].storage_path));
+});
