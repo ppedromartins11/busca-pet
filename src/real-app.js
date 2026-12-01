@@ -91,11 +91,12 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       history.back();
     } else followLink(fallback);
   }
-  function showLegal(route, link) {
+  function showLegal(route, link, push = true) {
     const dialog = document.querySelector("#real-dialog");
     const info = legalContent(route);
     if (!info || dialog.open) return;
-    lastDialogFocus = link;
+    if (push) history.pushState({...history.state,bpLegal:route}, "", currentHash());
+    lastDialogFocus = link || document.activeElement;
     dialog.setAttribute("aria-labelledby", "legal-dialog-title");
     dialog.innerHTML = `<h2 id="legal-dialog-title">${esc(info[0])}</h2><p>${esc(info[1])}</p><div class="actions"><button class="btn primary" type="button" data-action="close-dialog">Voltar</button></div>`;
     dialog.showModal();
@@ -224,6 +225,11 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     selectedPoint = null;
     removeExistingPoint = false;
   }
+  function closeActiveDialog() {
+    const dialog = document.querySelector("#real-dialog");
+    if (dialog?.open && dialog.getAttribute("aria-labelledby") === "legal-dialog-title" && history.state?.bpLegal) history.back();
+    else dialog?.close();
+  }
   function navigate(hash) {
     if (location.hash === hash) void render();
     else location.hash = hash;
@@ -234,7 +240,17 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     root.classList.toggle("local-preview", localPreview);
     if(localPreview) void window.BPLocalPreview.retryPhotoCleanup().catch(()=>{});
     root.innerHTML = `<header class="app-header"><a class="logo" href="#home" aria-label="BuscaPet, início">${icon("paw")}<span class="wordmark">Busca<strong>Pet</strong></span></a><nav class="main-nav" aria-label="Navegação principal" id="real-nav"></nav><div class="header-actions" id="real-header-actions"></div><button class="menu-toggle" type="button" aria-controls="real-mobile-nav" aria-expanded="false" aria-label="Abrir menu"><span aria-hidden="true">☰</span><span>Menu</span></button><nav class="mobile-nav" id="real-mobile-nav" aria-label="Menu móvel" hidden></nav></header><div id="real-toast" class="toast" role="status" aria-live="polite"></div><section id="real-screen" class="screen current" aria-live="off"></section><dialog id="real-dialog" class="dialog"></dialog>`;
-    document.querySelector("#real-dialog").addEventListener("close", () => { document.querySelector("#real-dialog").removeAttribute("aria-labelledby"); lastDialogFocus?.focus(); });
+    const dialog = document.querySelector("#real-dialog");
+    dialog.addEventListener("close", () => { dialog.removeAttribute("aria-labelledby"); lastDialogFocus?.focus(); });
+    dialog.addEventListener("cancel", event => {
+      if (dialog.getAttribute("aria-labelledby") === "legal-dialog-title" && history.state?.bpLegal) { event.preventDefault(); closeActiveDialog(); }
+    });
+    window.addEventListener("popstate", () => {
+      if (currentHash() !== renderedHash) return;
+      const legal = history.state?.bpLegal;
+      if (["termos","privacidade"].includes(legal) && !dialog.open) showLegal(legal, document.querySelector(`[data-legal="${legal}"]`), false);
+      else if (!legal && dialog.open && dialog.getAttribute("aria-labelledby") === "legal-dialog-title") dialog.close();
+    });
     window.matchMedia("(min-width: 1200px)").addEventListener("change", (event) => {
       closeDesktopMenus();
       if (event.matches) closeMobileMenu();
@@ -1631,6 +1647,8 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     } finally {
       if (ticket === generation && currentHash() === hash) {
         restoreScreen(hash);
+        const legal = history.state?.bpLegal;
+        if (["termos","privacidade"].includes(legal) && document.querySelector(`[data-legal="${legal}"]`)) showLegal(legal, document.querySelector(`[data-legal="${legal}"]`), false);
         if (returningPet?.hash === hash) {
           const select = document.querySelector("#real-occurrence-form [name=pet_id], #real-care-form [name=pet_id]");
           if (select && [...select.options].some(option => option.value === returningPet.id)) {
@@ -2218,7 +2236,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         document.querySelector("#real-dialog").close();
         navigate("#meus-animais");
         message("Animal excluído.");
-      } else if (action === "close-dialog") document.querySelector("#real-dialog").close();
+      } else if (action === "close-dialog") closeActiveDialog();
       else if (action === "delete-photo") confirmDialog("Excluir foto?", localPreview ? "A fotografia será removida deste alerta." : "A fotografia será removida do alerta e do Storage privado.", "confirm-delete-photo", target.dataset.id);
       else if (action === "confirm-delete-photo") {
         await D.deletePhoto(target.dataset.id);
