@@ -72,6 +72,13 @@ const base=process.env.BASE_URL;
    await page.locator("#map-results-status").getByText("1 ponto no mapa",{exact:true}).waitFor();
    await page.locator(".bp-map-icon.last-known").waitFor();
    assert.match(await page.locator("#map-text-points").innerText(),/Praça central/);
+   await page.locator('[data-map-filter="last-known"]').uncheck();
+   await page.locator("#map-results-status").getByText("0 pontos no mapa",{exact:true}).waitFor();
+   assert.equal(await page.locator(".bp-map-icon.last-known").count(),0);
+   assert.doesNotMatch(await page.locator("#map-text-points").innerText(),/Praça central/);
+   await page.locator('[data-map-filter="last-known"]').check();
+   await page.locator("#map-results-status").getByText("1 ponto no mapa",{exact:true}).waitFor();
+
    await page.locator("#map-city").fill("Campo Grande");
    await page.locator("#map-region").fill("Centro");
    await page.getByRole("button",{name:"Aplicar filtros"}).click();
