@@ -35,6 +35,7 @@ const base=process.env.BASE_URL;
   });
   for(const kind of ["lost","found"]) await run("publicar e recarregar "+kind,async()=>{
    await route("publicar/"+kind);const f=page.locator("#real-occurrence-form");
+   assert.equal(await f.locator("[name=visibility]").count(),0);
    const beforePets=(await state()).pets.length;
    if(kind==="lost" && petId)await f.locator('[name=pet_id]').selectOption(petId);
    await f.locator('[name=city]').fill("Campo Grande");await f.locator('[name=region]').fill("Centro");
@@ -250,6 +251,45 @@ const base=process.env.BASE_URL;
    await route("animal/"+petId);await page.locator('#pet-photo-gallery [data-action=delete-pet-photo]').first().click();await page.waitForFunction(()=>document.querySelectorAll("#pet-photo-gallery img").length===1);
    await route("pet/"+lostId);await page.locator("#real-photo-gallery img").first().waitFor();
    await page.locator('#real-photo-gallery [data-action=delete-photo]').first().click();await page.locator('#real-dialog').getByRole("button",{name:"Confirmar"}).click();await page.waitForFunction(()=>document.querySelectorAll("#real-photo-gallery img").length===1);
+  });
+  await run("editar foto principal: substituição persistente no feed, detalhe e cartaz",async()=>{
+   for(const id of [lostId,foundId]){
+    await route("editar/"+id);
+    const f=page.locator("#real-occurrence-form");
+    assert.equal(await f.locator("[name=visibility]").count(),0);
+    await f.locator("[name=photo]").setInputFiles(path.join(__dirname,"..","assets","hex.png"));
+    await f.locator("[name=rights]").check();
+    await f.locator("button[type=submit]").click();
+    await page.waitForURL("**/#pet/"+id);
+    await page.locator("#real-photo-gallery img").first().waitFor();
+    const before=(await state()).occurrencePhotos.filter(row=>row.occurrence_id===id);
+    const old=before.find(row=>row.is_cover);
+    assert.ok(old);
+    await route("editar/"+id);
+    await f.locator("[name=photo]").setInputFiles(path.join(__dirname,"..","assets","bold.png"));
+    await f.locator("[name=rights]").check();
+    await f.locator("button[type=submit]").click();
+    await page.waitForURL("**/#pet/"+id);
+    await page.reload();
+    await page.locator("#real-photo-gallery img").first().waitFor();
+    const after=(await state()).occurrencePhotos.filter(row=>row.occurrence_id===id);
+    const cover=after.find(row=>row.is_cover);
+    assert.equal(after.length,before.length);
+    assert.equal(after.filter(row=>row.is_cover).length,1);
+    assert.ok(cover && cover.storage_path!==old.storage_path);
+    assert.ok(!after.some(row=>row.id===old.id));
+    const actual=await page.evaluate(async(id)=>{
+     const D=window.BPRemoteStore;
+     const poster=await D.getPublicPosterData(id), covers=await D.listPublicCoverPhotos([id]);
+     const img=document.querySelector("#real-photo-gallery img");
+     const bytes=await (await fetch(img.src)).arrayBuffer();
+     const file=await (await D.downloadPhoto(poster.photo_path)).arrayBuffer();
+     return {poster:poster.photo_path,feed:covers[0].storage_path,displayMatches:Array.from(new Uint8Array(bytes)).every((b,i)=>b===new Uint8Array(file)[i])&&bytes.byteLength===file.byteLength};
+    },id);
+    assert.deepEqual(actual,{poster:cover.storage_path,feed:cover.storage_path,displayMatches:true});
+    await route("cartaz/"+id);
+    await page.locator("#bp-poster-canvas").waitFor();
+   }
   });
   console.log("AUDIT_RESULTS",JSON.stringify(results));console.log("BROWSER_ERRORS",JSON.stringify(errors));
   if(results.some(x=>!x.passed)||errors.length)process.exitCode=1;
