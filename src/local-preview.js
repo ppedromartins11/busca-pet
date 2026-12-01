@@ -366,6 +366,12 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     if (!Number.isFinite(time) || time > Date.now() + 60000) throw Error("A data " + label + " deve ser válida e não pode estar no futuro.");
     return new Date(time).toISOString();
   };
+  const normalizePet = row => {
+    const species=String(row.species || ""), sex=String(row.sex || ""), size=String(row.size || "");
+    if(!["dog","cat","other"].includes(species)) throw Error("Selecione uma espécie válida.");
+    if(!["","female","male","unknown"].includes(sex) || !["","small","medium","large","unknown"].includes(size)) throw Error("Selecione sexo e porte válidos.");
+    return {name:requiredText(row.name,80,"Nome ou identificação"),species,sex,size,breed:stringField(row.breed,120,"Raça"),coat_description:stringField(row.coat_description,500,"Pelagem"),distinctive_features:stringField(row.distinctive_features,500,"Características")};
+  };
   const normalizeOccurrence = row => {
     const reward = row.type === "found" ? 0 : (row.reward_cents ?? 0);
     if (!Number.isSafeInteger(reward) || reward < 0 || reward > 100000000) throw Error("Recompensa inválida.");
@@ -645,10 +651,14 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     async getPet(id) { return copy(mine(read().pets, id)); },
     async createPet(input) {
       const data = read();
-      const row = { ...input, id: crypto.randomUUID(), owner_id: requireSession(), created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+      const row = { ...normalizePet(input), id: crypto.randomUUID(), owner_id: requireSession(), created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
       data.pets.push(row); write(data); return copy(row);
     },
-    async updatePet(id, patch) { return update("pets", id, patch, "Animal"); },
+    async updatePet(id, patch) {
+      const data=read(), row=found(mine(data.pets,id),"Animal");
+      if(["id","owner_id","created_at","updated_at"].some(key=>Object.hasOwn(patch,key))) throw Error("Não é permitido alterar a identidade ou o proprietário do animal.");
+      Object.assign(row,normalizePet({...row,...patch}),{updated_at:new Date().toISOString()}); write(data); return copy(row);
+    },
     async deletePet(id) {
       const data = read(); found(mine(data.pets, id), "Animal");
       const removedPhotos = data.petPhotos.filter((row) => row.pet_id === id);
