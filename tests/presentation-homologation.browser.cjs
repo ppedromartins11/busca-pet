@@ -310,7 +310,7 @@ async function assertNavigation(page, width, admin = false) {
       assert.match(await personalPage.locator(".bp-profile-heading").innerText(),/Perfil Atualizado QA/);
       await personalPage.reload();await personalPage.locator(".bp-avatar img").waitFor();
       assert.equal(await form.locator('[name="phone"]').inputValue(),"67999991234");
-      await personalPage.evaluate(async()=>{const p=await window.BPRemoteStore.createPet({name:"QA Pet",species:"dog"});await window.BPRemoteStore.createOccurrence({pet_id:p.id,type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",description:"Alerta local do teste de conta"});});
+      await personalPage.evaluate(async()=>{const p=await window.BPRemoteStore.createPet({name:"QA Pet",species:"dog"});await window.BPRemoteStore.createOccurrence({pet_id:p.id,type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",last_seen_at:new Date().toISOString(),description:"Alerta local do teste de conta"});});
       const del=personalPage.locator("#real-delete-local-account");
       await del.locator('[name="password"]').fill("errada");
       await del.locator('[name="confirmDelete"]').check();
