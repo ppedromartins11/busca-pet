@@ -256,3 +256,35 @@ test("duas sessões sobre o mesmo armazenamento preservam cadastros e alteraçõ
  assert.equal((await second.D.getPet(one.id)).coat_description,"Caramelo");
  assert.equal((await first.D.getPet(two.id)).coat_description,"Cinza");
 });
+
+
+test("gerenciamento de alertas: autodenúncia, exclusão autorizada e preservação da moderação",async()=>{
+ const {A,D,read}=await boot();
+ await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ const pet=await D.createPet({name:"Animal protegido",species:"dog"});
+ const input={pet_id:pet.id,type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",last_seen_at:new Date().toISOString(),description:"Animal desaparecido próximo à praça."};
+ const alert=await D.createOccurrence(input);
+ await D.saveOccurrencePublicLocation(alert.id,{latitude:-20.4,longitude:-54.6});
+ const sight=await D.createSighting({occurrence_id:alert.id,observed_at:new Date().toISOString(),area_description:"Centro",description:"Vi um animal semelhante."},{latitude:-20.4,longitude:-54.6,consent:true});
+ await assert.rejects(D.reportOccurrence(alert.id,"other","Denúncia de anúncio próprio."),/próprio alerta/);
+ await signup(A,"denunciante-regra@exemplo.test");
+ await A.signOut();await login(A,"denunciante-regra@exemplo.test");
+ await assert.rejects(D.deleteOccurrence(alert.id),/não encontrado/);
+ await D.setFavorite(alert.id,true);
+ const report=await D.reportOccurrence(alert.id,"other","Solicito revisão do alerta.");
+ await A.signOut();await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ await assert.rejects(D.deleteOccurrence(alert.id),/moderação/);
+ await A.signOut();await A.signIn("admin@buscapet.test","BuscaPet@2026");
+ await D.localAdminAction("report",report.id,"dismissed","Denúncia analisada e descartada.");
+ await A.signOut();await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ await D.deleteOccurrence(alert.id);
+ const data=read();
+ assert.ok(data.pets.some(row=>row.id===pet.id));
+ assert.ok(!data.occurrences.some(row=>row.id===alert.id));
+ assert.ok(!data.occurrencePoints.some(row=>row.occurrence_id===alert.id));
+ assert.ok(!data.sightings.some(row=>row.occurrence_id===alert.id));
+ assert.ok(!data.sightingPoints.some(row=>row.sighting_id===sight.id));
+ assert.ok(!data.favorites.some(row=>row.occurrence_id===alert.id));
+ assert.ok(data.reports.some(row=>row.id===report.id && row.report_status==="dismissed"));
+ assert.ok(data.adminHistory.some(row=>row.target_id===report.id));
+});
