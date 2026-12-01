@@ -5,7 +5,7 @@
 
   const VERSION = 1;
   const TTL = 24 * 60 * 60 * 1000;
-  const PREFIX = "buscapet.draft.v1:";
+  const PREFIX = /(?:^|[?&])avaliacao=1(?:&|$)/.test(window.location?.search || "") ? "buscapet.draft.evaluation.v1:" : "buscapet.draft.v1:";
   const pendingSaves = new Map();
   const safeStorage = () => { try { return window.localStorage; } catch { return null; } };
   const keyFor = (userId, formType, recordId = "new") =>

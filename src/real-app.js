@@ -12,6 +12,8 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   const A = window.BPAuth;
   const D = window.BPRemoteStore;
   const localPreview = Boolean(window.BPLocalPreview?.active);
+  const assessmentMode = Boolean(window.BPLocalPreview?.assessmentMode);
+  const returnKey = assessmentMode ? "bp.real.evaluation.returnTo" : "bp.real.returnTo";
   const Drafts = window.BPDrafts;
   const { escape: esc, icon, fmtDate, empty } = window.BPViews;
   const root = document.querySelector("#main-content");
@@ -277,6 +279,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   function setPage(html, heading = "BuscaPet") {
     const screen = document.querySelector("#real-screen");
     screen.innerHTML = html;
+    if(assessmentMode) screen.insertAdjacentHTML("afterbegin", `<aside class="notice" role="note"><strong>Base de avaliação acadêmica</strong><p>Registros sintéticos, armazenados somente neste navegador. Os exemplos de empresas e alertas não representam solicitações reais de atendimento.</p></aside>`);
     for (const input of screen.querySelectorAll('input[type="file"]')) {
       const label = input.closest("label");
       if (!label) continue;
@@ -415,7 +418,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     const phone = String(item.phone || "").replace(/\\D/g, "");
     const address = [item.address, item.region, item.city].filter(Boolean).join(", ");
     const search = [item.name, item.category, item.description, item.region, item.city].join(" ").toLocaleLowerCase("pt-BR");
-    return `<article class="service-card" data-registered-business data-search="${esc(search)}"><span class="tag">${esc(businessKinds[item.category] || "Serviços pet")}</span><h3>${esc(item.name)}</h3><p>${esc(item.description)}</p><p>${esc(address)}</p><div class="actions"><a class="btn primary small" href="#empresa/${esc(item.id)}">Ver perfil</a><a class="btn secondary small" href="${esc(mapUrl(address))}" target="_blank" rel="noopener noreferrer">Ver endereço</a>${phone ? `<a class="btn secondary small" href="tel:+${esc(phone)}">Ligar</a><a class="btn secondary small" href="https://wa.me/${esc(phone)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ""}${item.website ? `<a class="btn plain small" href="${esc(item.website)}" target="_blank" rel="noopener noreferrer">Site</a>` : ""}</div></article>`;
+    return `<article class="service-card" data-registered-business data-search="${esc(search)}"><span class="tag">${esc(businessKinds[item.category] || "Serviços pet")}</span><h3>${esc(item.name)}</h3><p>${esc(item.description)}</p><p>${esc(address)}</p><div class="actions"><a class="btn primary small" href="#empresa/${esc(item.id)}">Ver perfil</a>${item.assessment_record ? "" : `<a class="btn secondary small" href="${esc(mapUrl(address))}" target="_blank" rel="noopener noreferrer">Ver endereço</a>`}${phone && !item.assessment_record ? `<a class="btn secondary small" href="tel:+${esc(phone)}">Ligar</a><a class="btn secondary small" href="https://wa.me/${esc(phone)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ""}${item.website ? `<a class="btn plain small" href="${esc(item.website)}" target="_blank" rel="noopener noreferrer">Site</a>` : ""}</div></article>`;
   }
   async function loadRegisteredBusinesses(ticket = generation) {
     const results = document.querySelector("#registered-business-results");
@@ -442,7 +445,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     const address = [item.address, item.region, item.city].filter(Boolean).join(", ");
     const phone = String(item.phone || "").replace(/\\D/g, "");
     setPage(shell(item.name, businessKinds[item.category] || "Serviços para pets",
-      `<a class="back-link" href="#services">‹ Voltar à Rede de Apoio</a><section class="support-directory"><span class="tag">Cadastro comercial aprovado</span><h2>Sobre a empresa</h2><p>${esc(item.description)}</p><h2>Onde encontrar</h2><p>${esc(address)}</p><div class="actions"><a class="btn primary" href="${esc(mapUrl(address))}" target="_blank" rel="noopener noreferrer">Ver no mapa</a>${phone ? `<a class="btn secondary" href="tel:+${esc(phone)}">Ligar</a><a class="btn secondary" href="https://wa.me/${esc(phone)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ""}${item.website ? `<a class="btn secondary" href="${esc(item.website)}" target="_blank" rel="noopener noreferrer">Site da empresa</a>` : ""}</div><p class="hint">O BuscaPet divulga os dados comerciais fornecidos pelo responsável e aprovados para exibição. Confirme serviços, disponibilidade e endereço diretamente com o estabelecimento.</p></section>`, true), item.name);
+      `<a class="back-link" href="#services">‹ Voltar à Rede de Apoio</a><section class="support-directory"><span class="tag">Cadastro comercial aprovado</span><h2>Sobre a empresa</h2><p>${esc(item.description)}</p><h2>Onde encontrar</h2><p>${esc(address)}</p><div class="actions">${item.assessment_record ? `<p class="hint">Endereço aproximado para avaliação; contato externo indisponível.</p>` : `<a class="btn primary" href="${esc(mapUrl(address))}" target="_blank" rel="noopener noreferrer">Ver no mapa</a>`}${phone && !item.assessment_record ? `<a class="btn secondary" href="tel:+${esc(phone)}">Ligar</a><a class="btn secondary" href="https://wa.me/${esc(phone)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ""}${item.website ? `<a class="btn secondary" href="${esc(item.website)}" target="_blank" rel="noopener noreferrer">Site da empresa</a>` : ""}</div><p class="hint">O BuscaPet divulga os dados comerciais fornecidos pelo responsável e aprovados para exibição. Confirme serviços, disponibilidade e endereço diretamente com o estabelecimento.</p></section>`, true), item.name);
   }
   function servicesPage() {
     destroyMap();
@@ -1075,7 +1078,9 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       content = `<div class="admin-content-heading"><h2>Cadastros de empresas</h2><p>Revise os serviços e dados comerciais antes de publicar. A aprovação não representa certificação da empresa.</p></div><div class="local-admin-filters"><label>Buscar empresa<input class="control" data-admin-filter="query" placeholder="Nome, categoria ou cidade"></label><label>Situação<select class="control" data-admin-filter="status"><option value="">Todas</option><option value="pending">Em análise</option><option value="approved">Publicadas</option><option value="rejected">Recusadas</option></select></label></div>${registered.map(businessCard).join("") || '<p class="hint">Ainda não há solicitações de cadastro comercial.</p>'}<p class="hint" data-admin-empty hidden>Nenhuma empresa corresponde aos filtros.</p>`;
     } else if (section === "usuarios") {
       const account = data.users.find((row) => row.id === detailId);
-      content = detailId && account ? `<a class="back-link" href="#admin/usuarios">‹ Voltar</a><h2>${esc(account.name)}</h2><p>${account.status === "active" ? "Ativo" : "Desativado"} · conta cadastrada</p><h3>Animais relacionados</h3>${data.pets.length ? `<ul>${data.pets.map((row) => `<li>${esc(row.name)}</li>`).join("")}</ul>` : '<p class="hint">Nenhum animal.</p>'}<h3>Ocorrências relacionadas</h3>${data.occurrences.map(occurrenceItem).join("") || '<p class="hint">Nenhuma ocorrência.</p>'}${actionForm("user", account.id, account.status === "active" ? "suspended" : "active", account.status === "active" ? "Desativar Tutor Local" : "Ativar Tutor Local")}${history}`
+      const ownedPets=account ? data.pets.filter(row=>row.owner_id===account.id) : [];
+      const ownedOccurrences=account ? data.occurrences.filter(row=>row.owner_id===account.id) : [];
+      content = detailId && account ? `<a class="back-link" href="#admin/usuarios">‹ Voltar</a><h2>${esc(account.name)}</h2><p>${account.status === "active" ? "Ativo" : "Desativado"} · conta cadastrada</p><h3>Animais relacionados</h3>${ownedPets.length ? `<ul>${ownedPets.map((row) => `<li>${esc(row.name)}</li>`).join("")}</ul>` : '<p class="hint">Nenhum animal.</p>'}<h3>Ocorrências relacionadas</h3>${ownedOccurrences.map(occurrenceItem).join("") || '<p class="hint">Nenhuma ocorrência.</p>'}${actionForm("user", account.id, account.status === "active" ? "suspended" : "active", account.status === "active" ? "Desativar Tutor Local" : "Ativar Tutor Local")}${history}`
         : `<div class="admin-content-heading"><h2>Usuários</h2><p>Consulte os usuários cadastrados no sistema.</p></div><div class="local-admin-filters"><label>Buscar por nome<input class="control" data-admin-filter="query" placeholder="Nome"></label><label>Situação<select class="control" data-admin-filter="status"><option value="">Todas</option><option value="active">Ativo</option><option value="suspended">Desativado</option></select></label></div>${data.users.map((row) => `<article class="local-admin-item" data-admin-row data-search="${esc(row.name.toLowerCase())}" data-status="${esc(row.status)}"><h3>${esc(row.name)}</h3><p>${row.status === "active" ? "Ativo" : "Desativado"} · conta cadastrada</p><a class="btn secondary small" href="#admin/usuarios/${esc(row.id)}">Ver detalhes</a></article>`).join("")}<p class="hint" data-admin-empty hidden>Nenhum usuário corresponde aos filtros.</p>`;
     } else if (section === "ocorrencias") {
       const row = data.occurrences.find((item) => item.id === detailId && item.visibility!=="private");
@@ -1627,7 +1632,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         return;
       }
       if (protectedRoutes.has(route) && !A.getSession()) {
-        sessionStorage.setItem("bp.real.returnTo", location.hash);
+        sessionStorage.setItem(returnKey, location.hash);
         navigate("#login");
         return;
       }
@@ -1719,8 +1724,8 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   }
   function formValue(form, name) { return String(new FormData(form).get(name) || "").trim(); }
   function returnAfterLogin() {
-    const next = sessionStorage.getItem("bp.real.returnTo");
-    sessionStorage.removeItem("bp.real.returnTo");
+    const next = sessionStorage.getItem(returnKey);
+    sessionStorage.removeItem(returnKey);
     return next && /^#[a-z-]+(?:\/[a-z0-9-]+){0,2}$/i.test(next) ? next : "#painel-tutor";
   }
   async function onSubmit(event) {
@@ -1931,7 +1936,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         }
       } else if (form.id === "real-reset") {
         await A.updatePassword(formValue(form, "password"), formValue(form, "passwordConfirmation"));
-        history.replaceState({}, "", location.pathname + "#login");
+        history.replaceState({}, "", location.pathname + location.search + "#login");
         notice = "Senha atualizada. Entre novamente.";
         void render();
       } else if (form.id === "real-pet-card-form" && localPreview) {
@@ -2112,7 +2117,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         const track=target.closest(".bp-photo-gallery")?.querySelector(".bp-photo-track");
         if(track) track.scrollBy({left:(action==="gallery-next"?1:-1)*track.clientWidth,behavior:"smooth"});
       } else if (action === "toggle-favorite" && localPreview) {
-        if(!user()){sessionStorage.setItem("bp.real.returnTo",location.hash||"#home");navigate("#login");return;}
+        if(!user()){sessionStorage.setItem(returnKey,location.hash||"#home");navigate("#login");return;}
         if(target.disabled)return;
         target.disabled=true;
         try{

@@ -377,5 +377,41 @@ async function assertNavigation(page, width, admin = false) {
       assert.deepEqual(errors, []);
       console.log("Commercial profile approval flow passed.");
     } finally { await context.close(); }
+    const evaluationContext=await browser.newContext({viewport:{width:390,height:844}});
+    try {
+      const page=await evaluationContext.newPage(), errors=[];
+      page.on("pageerror",error=>errors.push(error.message));
+      const visitEvaluation=route=>base+"/?avaliacao=1#"+route;
+      await page.goto(visitEvaluation("home"));
+      await page.getByText("Base de avaliação acadêmica",{exact:true}).waitFor();
+      await page.goto(visitEvaluation("services"));
+      await page.getByRole("heading",{name:"Pata Aurora",exact:true}).waitFor();
+      assert.equal(await page.locator("[data-registered-business]").count(),4);
+      const first=page.locator("[data-registered-business]").filter({hasText:"Pata Aurora"});
+      assert.equal(await first.locator('a[href^="tel:"],a[href^="https://wa.me/"]').count(),0);
+      await first.getByRole("link",{name:"Ver perfil"}).click();
+      await page.getByText("Endereço aproximado para avaliação; contato externo indisponível.",{exact:true}).waitFor();
+      await page.goto(visitEvaluation("login"));
+      await page.locator('#real-login [name="email"]').fill("admin@buscapet.test");
+      await page.locator('#real-login [name="password"]').fill("BuscaPet@2026");
+      await page.locator('#real-login button[type="submit"]').click();
+      await page.getByRole("heading",{name:"Administração",exact:true}).waitFor();
+      await page.goto(visitEvaluation("admin/empresas"));
+      await page.getByText("Trilha Canina",{exact:true}).waitFor();
+      await page.goto(visitEvaluation("admin/usuarios/90000000-0000-4000-8000-000000000001"));
+      await page.getByRole("heading",{name:"Camila Nunes",exact:true}).waitFor();
+      await page.getByText("Luna",{exact:true}).waitFor();
+      assert.equal(await page.getByText("Thor",{exact:true}).count(),0);
+      await page.goto(visitEvaluation("admin/denuncias"));
+      await page.locator(".local-admin-item").first().waitFor();
+      assert.equal(await page.locator(".local-admin-item").count(),5);
+      await page.reload();
+      assert.equal(await page.locator(".local-admin-item").count(),5);
+      await page.goto(visit("home"));
+      assert.equal(await page.getByText("Base de avaliação acadêmica",{exact:true}).count(),0);
+      assert.equal(await page.evaluate(()=>window.BPAuth.getCurrentUser()),null);
+      assert.deepEqual(errors,[]);
+      console.log("Academic evaluation dataset: seeded records, companies, ownership, moderation and isolated session passed.");
+    } finally { await evaluationContext.close(); }
   } finally { await browser.close(); }
 })().catch((error) => { console.error(error); process.exitCode = 1; });

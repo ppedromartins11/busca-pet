@@ -9,13 +9,13 @@ const source=read("local-preview.js").replaceAll("import.meta.env.MODE",'"presen
   .replaceAll("import.meta.env.VITE_BUSCAPET_LOCAL_PREVIEW",'"true"')
   .replaceAll("import.meta.url",'"https://buscapet.test/src/local-preview.js"');
 function storage(){const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};}
-async function boot(localStorage=storage()){
+async function boot(localStorage=storage(),assessment=false){
   const {possibleMatches}=await import("../src/pet-matching.js");
-  const window={BPSupabase:{configured:false},BPMatch:{possibleMatches}};
+  const window={BPSupabase:{configured:false},BPMatch:{possibleMatches},location:{href:"https://buscapet.test/"+(assessment?"?avaliacao=1":"")}};
   const context=vm.createContext({window,localStorage,sessionStorage:storage(),crypto:webcrypto,TextEncoder,URL,Blob,structuredClone});
   vm.runInContext(read("local-account-domain.js"),context);
   vm.runInContext(source,context);
-  return {A:window.BPAuth,D:window.BPRemoteStore,domain:window.BPAccountDomain,localStorage,read:()=>JSON.parse(localStorage.getItem("bp.modern-preview.v1"))};
+  return {A:window.BPAuth,D:window.BPRemoteStore,domain:window.BPAccountDomain,localStorage,read:()=>JSON.parse(localStorage.getItem(assessment?"bp.modern-preview.evaluation.v1":"bp.modern-preview.v1"))};
 }
 const password="ContaLocalQA123";
 const signup=async(A,email,name="Pessoa Teste")=>A.signUp({name,email,password,passwordConfirmation:password,acceptTerms:true,acceptPrivacy:true});
@@ -274,4 +274,43 @@ test("novos anúncios são sempre públicos, sem escolha de visibilidade",async(
  await assert.rejects(D.createOccurrence({...input,type:"found"}),/WhatsApp/);
  const found=await D.createOccurrence({...input,type:"found",contact_enabled:true,contact_whatsapp:"5567999990000"});
  assert.equal(found.visibility,"public");
+});
+
+
+test("base acadêmica: dados iniciais coerentes e armazenamento isolado",async()=>{
+ const shared=storage(), normal=await boot(shared);
+ await normal.A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ const real=await normal.D.createPet({name:"Registro existente",species:"dog"});
+ const original=shared.getItem("bp.modern-preview.v1");
+ const evaluation=await boot(shared,true);
+ await evaluation.A.signIn("admin@buscapet.test","BuscaPet@2026");
+ const snapshot=await evaluation.D.localAdminSnapshot(), data=evaluation.read();
+ assert.equal(snapshot.users.length,12);
+ assert.equal(snapshot.businesses.length,6);
+ assert.equal(snapshot.occurrences.length,12);
+ assert.equal(snapshot.pets.length,8);
+ assert.equal(snapshot.reports.length,5);
+ assert.equal(snapshot.sightings.length,6);
+ assert.equal((await evaluation.D.listApprovedBusinesses()).length,4);
+ assert.deepEqual([...new Set(data.occurrences.map(row=>row.status))].sort(),["active","closed","located","reunited"]);
+ assert.equal(data.businesses.filter(row=>row.status==="pending").length,1);
+ assert.equal(data.businesses.filter(row=>row.status==="rejected").length,1);
+ const accounts=new Set(snapshot.users.map(row=>row.id));
+ for(const o of data.occurrences){assert.ok(accounts.has(o.owner_id));if(o.pet_id)assert.ok(data.pets.some(p=>p.id===o.pet_id&&p.owner_id===o.owner_id));}
+ for(const report of data.reports){assert.ok(accounts.has(report.reporter_id));assert.ok(data.occurrences.some(o=>o.id===report.occurrence_id&&o.owner_id!==report.reporter_id));}
+ for(const p of data.sightingPoints)assert.ok(data.sightings.some(s=>s.id===p.sighting_id&&(!p.approved_by_tutor||s.status==="reviewed")));
+ assert.ok(data.businesses.every(row=>row.phone===""&&row.website===""));
+ assert.equal(shared.getItem("bp.modern-preview.v1"),original);
+ await evaluation.A.signOut();
+ await evaluation.A.signIn("camila@buscapet.test","BuscaPet@2026");
+ assert.equal((await evaluation.D.listOwnPets())[0].name,"Luna");
+ assert.equal((await evaluation.D.listOwnOccurrences()).length,2);
+ await evaluation.A.signOut();
+ await evaluation.A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ assert.equal((await evaluation.D.listFavorites()).length,2);
+ assert.ok((await evaluation.D.listCareEvents()).some(row=>row.title==="Consulta de acompanhamento"));
+ assert.equal((await normal.D.getPet(real.id)).name,"Registro existente");
+ const reload=await boot(shared,true);
+ assert.equal((await reload.D.listPublicOccurrences()).length,11);
+ assert.equal(shared.getItem("bp.modern-preview.v1"),original);
 });
