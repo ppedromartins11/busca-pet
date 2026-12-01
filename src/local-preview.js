@@ -15,7 +15,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
   const listeners = new Set();
   const initial = () => ({ pets: [], occurrences: [], sightings: [], petPhotos: [], occurrencePhotos: [], occurrencePoints: [], sightingPoints: [], reports: [], adminHistory: [], tutorStatus: "active", accounts: [], businesses: [], petCards: [], careEvents: [], personalProfiles: [], favorites: [], pendingPhotoCleanup: [] });
   // Exemplos fictícios da apresentação. Todos os dados continuam apenas neste navegador.
-  const licensedPhotos = Object.fromEntries(["2928158","11868472","4027982","14211021","4590341","105295","35626991","16621947","18113135","12568644","33610367"].map(id=>["acervo/"+id+".jpg","/acervo-fotos/"+id+".jpg"]));
+  const licensedPhotos = Object.fromEntries(["2928158","11868472","4027982","14211021","4590341","105295","35626991","18113135","12568644","33610367"].map(id=>["acervo/"+id+".jpg","/acervo-fotos/"+id+".jpg"]));
   const demoPhotos = Object.freeze({
     ...licensedPhotos,
     "example/hex.png": new URL("../assets/hex.png", import.meta.url).href,
@@ -197,7 +197,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     const id = n => "90000000-0000-4000-8000-" + String(n).padStart(12,"0");
     const legacy = (prefix,n) => prefix+"000000-0000-4000-8000-"+String(n).padStart(12,"0");
     const petMap = new Map([[legacy("10",1),"18113135"],[legacy("10",2),"12568644"],[legacy("10",3),"33610367"],[id(41),"2928158"],[id(42),"11868472"],[id(43),"4027982"],[id(44),"14211021"],[id(45),"4590341"]]);
-    const occurrenceMap=new Map([[legacy("20",1),"18113135"],[legacy("20",2),"12568644"],[legacy("20",3),"33610367"],[id(51),"2928158"],[id(52),"11868472"],[id(53),"4027982"],[id(54),"14211021"],[id(55),"4590341"],[id(56),"105295"],[id(57),"35626991"],[id(58),"16621947"],[id(59),"4027982"]]);
+    const occurrenceMap=new Map([[legacy("20",1),"18113135"],[legacy("20",2),"12568644"],[legacy("20",3),"33610367"],[id(51),"2928158"],[id(52),"11868472"],[id(53),"4027982"],[id(54),"14211021"],[id(55),"4590341"],[id(56),"105295"],[id(57),"35626991"],[id(58),"4590341"],[id(59),"4027982"]]);
     function fill(records,photos,key,map,offset) {
       for(const [parent,image] of map) {
         const row=records.find(item=>item.id===parent);
