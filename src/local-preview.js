@@ -621,7 +621,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       data.pendingPhotoCleanup=[...new Set([...data.pendingPhotoCleanup,...paths])];
       write(data);
       if(sessionStorage.getItem(RESET_ID)===id)sessionStorage.removeItem(RESET_ID);
-      sessionStorage.removeItem("bp.real.returnTo");
+      sessionStorage.removeItem(assessmentMode ? "bp.real.evaluation.returnTo" : "bp.real.returnTo");
       window.BPDrafts?.clearUser(id);
       await auth.signOut();
       // IndexedDB e localStorage não compartilham transação; mantenha fila para retentar.
@@ -1100,7 +1100,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     sessionStorage.removeItem(SESSION);
     sessionStorage.removeItem(SESSION_ID);
     sessionStorage.removeItem(RESET_ID);
-    sessionStorage.removeItem("bp.real.returnTo");
+    sessionStorage.removeItem(assessmentMode ? "bp.real.evaluation.returnTo" : "bp.real.returnTo");
     listeners.forEach((listener) => listener(null, { kind: "signed-out", relevant: true, signedOutUserId: USER_ID }));
   } });
 }
