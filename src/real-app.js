@@ -355,9 +355,11 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     const occurrenceStatus = document.querySelector("#map-status-filter")?.value || "";
     const days = Number(document.querySelector("#map-period")?.value || 0);
     try {
+      const area = useViewport ? controller.getSearchArea() : null;
+      if (useViewport && !area) { status.textContent = "Aproxime o mapa para buscar nesta região."; return; }
       const rows = await D.listPublicMapPoints({
         occurrenceId: mapOccurrenceId || null,
-        center: useViewport ? controller.getSearchArea() : null,
+        center: area,
         city, region, status: occurrenceStatus,
         since: days ? new Date(Date.now() - days * 86400000).toISOString() : null,
         limit: 200,
@@ -365,10 +367,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       if (request !== mapQueryGeneration || mapController !== controller) return;
       mapPoints = rows.map(asMapPoint);
       controller.setPoints(mapPoints, mapFilters, { fit: !useViewport });
-      const lists = mapListHtml(mapPoints);
-      document.querySelector("#map-timeline-events").innerHTML = lists.timeline;
-      document.querySelector("#map-text-points").innerHTML = lists.list;
-      status.textContent = `${mapPoints.length} ${localPreview ? (mapPoints.length === 1 ? "ponto no mapa" : "pontos no mapa") : (mapPoints.length === 1 ? "ponto publicado" : "pontos publicados")}`;
+      updateMapLists();
     } catch (error) {
       if (request !== mapQueryGeneration || mapController !== controller) return;
       status.textContent = error?.code === "NOT_PUBLISHED" || error?.code === "UNAVAILABLE"
@@ -376,6 +375,14 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         : fail(error);
       console.error("[BuscaPet][mapa]", { code: error?.code, status: error?.status, cause: error?.message });
     }
+  }
+  function updateMapLists() {
+    const visible = mapPoints.filter(point=>mapFilters[point.category] !== false);
+    const lists=mapListHtml(visible);
+    const timeline=document.querySelector("#map-timeline-events"), list=document.querySelector("#map-text-points"), status=document.querySelector("#map-results-status");
+    if(timeline) timeline.innerHTML=lists.timeline;
+    if(list) list.innerHTML=lists.list;
+    if(status) status.textContent=`${visible.length} ${localPreview ? (visible.length === 1 ? "ponto no mapa" : "pontos no mapa") : (visible.length === 1 ? "ponto publicado" : "pontos publicados")}`;
   }
   function realMapPage(occurrenceId = "") {
     destroyMap();
@@ -2252,7 +2259,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       } else if (action === "retry") void render();
       else if (action === "sighting-now") {
         const input = target.closest("form")?.elements.observed_at;
-        if (input) { input.value = nowLocal(); input.max = nowLocal(); input.focus(); }
+        if (input) { input.value = nowLocal(); input.max = nowLocal(); input.dispatchEvent(new Event("input",{bubbles:true})); input.focus(); }
       } else if (action === "set-pet-cover") {
         await D.setPetCover(target.dataset.id);
         void render();
@@ -2425,7 +2432,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     }
     if (event.target.dataset.mapFilter) {
       mapFilters[event.target.dataset.mapFilter] = event.target.checked;
-      if (mapController) mapController.setPoints(mapPoints, mapFilters, { fit: false });
+      if (mapController) { mapController.setPoints(mapPoints, mapFilters, { fit: false }); updateMapLists(); }
       return;
     }
     if (event.target.id === "real-status") {
