@@ -1979,6 +1979,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         if (point && !consent)
           throw Error("Confirme a divulgação da região aproximada ou remova o marcador.");
         const row = form.dataset.id ? (localPreview ? await D.updateOccurrence(form.dataset.id, data, {publish:form.dataset.unpublished === "true"}) : await D.updateOccurrence(form.dataset.id, data)) : await D.createOccurrence(data);
+        if (form.dataset.unpublished === "true") form.dataset.unpublished = "false";
         if (point) {
           try { await D.saveOccurrencePublicLocation(row.id, {
             ...point, description: locationDescription, consent: true,
