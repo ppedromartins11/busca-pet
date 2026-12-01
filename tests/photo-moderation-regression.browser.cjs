@@ -35,11 +35,17 @@ const base=process.env.BASE_URL;
   });
   for(const kind of ["lost","found"]) await run("publicar e recarregar "+kind,async()=>{
    await route("publicar/"+kind);const f=page.locator("#real-occurrence-form");
-   if(petId)await f.locator('[name=pet_id]').selectOption(petId);
+   const beforePets=(await state()).pets.length;
+   if(kind==="lost" && petId)await f.locator('[name=pet_id]').selectOption(petId);
    await f.locator('[name=city]').fill("Campo Grande");await f.locator('[name=region]').fill("Centro");
    await f.locator('[name=description]').fill("Registro exclusivo de auditoria "+kind+" sem fotografia.");
    await f.locator('[name=rights]').check();
    if(kind==="found"){
+     assert.equal(await f.locator('[name=pet_id], [name=reuse_pet_photos], [name=reward]').count(),0);
+     assert.equal(await f.getByRole("link",{name:"Cadastrar animal"}).count(),0);
+     await f.locator('[name=found_species]').selectOption("cat");
+     await f.locator('[name=found_size]').selectOption("small");
+     await f.locator('[name=found_coat]').fill("Branca com manchas cinza");
      await f.locator('[name=contact_whatsapp]').fill("67999990000");
      await f.locator('[name=contact_enabled]').check();
    }
@@ -54,8 +60,9 @@ const base=process.env.BASE_URL;
    await f.locator('button[type=submit]').click();
    await page.waitForURL("**/#pet/*");
    const id=(await state()).occurrences.find(x=>x.description==="Registro exclusivo de auditoria "+kind+" sem fotografia.").id;
-   if(kind==="lost")lostId=id;else foundId=id;
+   if(kind==="lost")lostId=id;else {foundId=id; const saved=await state();const found=saved.occurrences.find(o=>o.id===id);assert.equal(found.pet_id,null);assert.equal(found.found_traits.species,"cat");assert.equal(saved.pets.length,beforePets); }
    await page.reload();await page.getByText("Registro exclusivo de auditoria "+kind+" sem fotografia.",{exact:true}).waitFor();
+   if(kind==="found")await page.getByText(/Branca com manchas cinza/).waitFor();
   });
   await run("localização do anúncio: coordenadas, recarga, mapa e edição",async()=>{
    assert.ok(lostId);
