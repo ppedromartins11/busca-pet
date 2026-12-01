@@ -15,7 +15,9 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
   const listeners = new Set();
   const initial = () => ({ pets: [], occurrences: [], sightings: [], petPhotos: [], occurrencePhotos: [], occurrencePoints: [], sightingPoints: [], reports: [], adminHistory: [], tutorStatus: "active", accounts: [], businesses: [], petCards: [], careEvents: [], personalProfiles: [], favorites: [], pendingPhotoCleanup: [] });
   // Exemplos fictícios da apresentação. Todos os dados continuam apenas neste navegador.
+  const licensedPhotos = Object.fromEntries(["2928158","11868472","4027982","14211021","4590341","105295","35626991","18113135","12568644","33610367"].map(id=>["acervo/"+id+".jpg","/acervo-fotos/"+id+".jpg"]));
   const demoPhotos = Object.freeze({
+    ...licensedPhotos,
     "example/hex.png": new URL("../assets/hex.png", import.meta.url).href,
     "example/bold.png": new URL("../assets/bold.png", import.meta.url).href,
     "example/gargamel.png": new URL("../assets/gargamel.png", import.meta.url).href,
@@ -189,7 +191,30 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     if(legacyReport)legacyReport.reporter_id=id(1);
     return data;
   }
-  const sampleData = () => assessmentMode ? assessmentData(baseSampleData()) : baseSampleData();
+  // Migração única e não destrutiva: substitui apenas as imagens originais
+  // do acervo e preenche os registros iniciais sem fotografia.
+  function applyLicensedPhotos(data) {
+    const id = n => "90000000-0000-4000-8000-" + String(n).padStart(12,"0");
+    const legacy = (prefix,n) => prefix+"000000-0000-4000-8000-"+String(n).padStart(12,"0");
+    const petMap = new Map([[legacy("10",1),"18113135"],[legacy("10",2),"12568644"],[legacy("10",3),"33610367"],[id(41),"2928158"],[id(42),"11868472"],[id(43),"4027982"],[id(44),"14211021"],[id(45),"4590341"]]);
+    const occurrenceMap=new Map([[legacy("20",1),"18113135"],[legacy("20",2),"12568644"],[legacy("20",3),"33610367"],[id(51),"2928158"],[id(52),"11868472"],[id(53),"4027982"],[id(54),"14211021"],[id(55),"4590341"],[id(56),"105295"],[id(57),"35626991"],[id(58),"4590341"],[id(59),"4027982"]]);
+    function fill(records,photos,key,map,offset) {
+      for(const [parent,image] of map) {
+        const row=records.find(item=>item.id===parent);
+        if(!row)continue;
+        const existing=photos.filter(p=>p[key]===parent);
+        const target="acervo/"+image+".jpg";
+        const original=existing.find(p=>/^example\/(hex|bold|gargamel)\.png$/.test(p.storage_path));
+        if(original) Object.assign(original,{storage_path:target,mime_type:"image/jpeg",source_url:"https://www.pexels.com/photo/"+image+"/",license:"Pexels"});
+        else if(!existing.length)photos.push({id:id(offset+[...map.keys()].indexOf(parent)),[key]:parent,uploaded_by:row.owner_id,storage_path:target,mime_type:"image/jpeg",created_at:row.created_at,is_cover:true,source_url:"https://www.pexels.com/photo/"+image+"/",license:"Pexels"});
+      }
+    }
+    fill(data.pets,data.petPhotos,"pet_id",petMap,300);
+    fill(data.occurrences,data.occurrencePhotos,"occurrence_id",occurrenceMap,400);
+    data.licensedPhotosVersion=1;
+    return data;
+  }
+  const sampleData = () => assessmentMode ? applyLicensedPhotos(assessmentData(baseSampleData())) : baseSampleData();
   const originalDemoDescriptions = new Map([
     ["20000000-0000-4000-8000-000000000001", [
       "Hex desapareceu na região do parque. É dócil e pode estar assustado. Alerta fictício para apresentação.",
@@ -259,6 +284,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
         data.copyPolishVersion = 1;
         localStorage.setItem(KEY, JSON.stringify(data));
       }
+      if(assessmentMode && data.licensedPhotosVersion!==1){applyLicensedPhotos(data);localStorage.setItem(KEY,JSON.stringify(data));}
       return data;
     } catch { throw Error("Não foi possível ler os dados deste dispositivo."); }
   };
@@ -719,7 +745,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
         public_reference: row.public_reference, description: row.description, last_seen_at: row.last_seen_at,
         pet_name: row.type === "found" ? "" : pet?.name || "", species: row.found_traits?.species || pet?.species || "", size: row.found_traits?.size || pet?.size || "",
         contact_whatsapp: row.contact_enabled === true && row.owner_id === currentId() && currentRole() ? row.contact_whatsapp : null,
-        photo_path: cover?.storage_path || null });
+        photo_path: cover?.storage_path || null, assessment_record: row.assessment_record === true });
     },
     async listPossibleMatches(occurrenceId) {
       const data = read();
@@ -994,7 +1020,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       if (!authorized) throw Error("Fotografia não disponível para esta conta.");
       if (Object.hasOwn(demoPhotos, path)) {
         const response = await fetch(demoPhotos[path]);
-        if (!response.ok) throw Error("Fotografia de exemplo indisponível.");
+        if (!response.ok) throw Error("Fotografia indisponível.");
         return response.blob();
       }
       const blob = await photoOperation("readonly", (photoStore) => photoStore.get(path));

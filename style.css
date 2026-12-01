@@ -3445,3 +3445,7 @@ textarea.control {
 .local-admin-item summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
 @media (max-width: 900px) { .admin-alert-detail { grid-template-columns: minmax(0,1fr); } }
 @media (max-width: 600px) { .detail-photo .bp-photo-slide img { aspect-ratio: 1.25; } }
+
+/* Crédito discreto do acervo acadêmico. */
+.academic-credit { margin: 24px auto 12px; padding: 10px 16px; max-width: 1200px; color: var(--muted, currentColor); text-align: center; font-size: .78rem; }
+.academic-credit a { text-decoration: underline; }

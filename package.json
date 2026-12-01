@@ -19,7 +19,7 @@
     "preview:local": "node scripts/start-modern-preview.mjs",
     "test:browser:modern-preview": "node tests/modern-preview.browser.cjs && node tests/modern-preview-journey.browser.cjs && node tests/modern-preview-admin.browser.cjs",
     "build": "vite build",
-    "build:presentation": "vite build --mode presentation",
+    "build:presentation": "node scripts/prepare-assessment-photos.mjs && vite build --mode presentation",
     "preview": "vite preview"
   },
   "engines": {

@@ -291,6 +291,16 @@ test("base acadêmica: dados iniciais coerentes e armazenamento isolado",async()
  assert.equal(snapshot.pets.length,8);
  assert.equal(snapshot.reports.length,5);
  assert.equal(snapshot.sightings.length,6);
+ assert.equal(data.licensedPhotosVersion,1);
+ assert.equal(data.occurrencePhotos.length,12);
+ assert.equal(data.petPhotos.length,8);
+ for(const row of data.occurrences) {
+   const photos=data.occurrencePhotos.filter(p=>p.occurrence_id===row.id);
+   assert.equal(photos.filter(p=>p.is_cover).length,1);
+   assert.ok(photos.every(p=>p.storage_path.startsWith("acervo/")&&p.license==="Pexels"));
+ }
+ for(const row of data.pets) assert.ok(data.petPhotos.some(p=>p.pet_id===row.id&&p.license==="Pexels"));
+
  assert.equal((await evaluation.D.listApprovedBusinesses()).length,4);
  assert.deepEqual([...new Set(data.occurrences.map(row=>row.status))].sort(),["active","closed","located","reunited"]);
  assert.equal(data.businesses.filter(row=>row.status==="pending").length,1);
