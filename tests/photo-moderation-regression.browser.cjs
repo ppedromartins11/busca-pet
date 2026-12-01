@@ -297,6 +297,28 @@ const base=process.env.BASE_URL;
     await page.locator("#bp-poster-canvas").waitFor();
    }
   });
+  await run("galeria responsiva de três fotografias",async()=>{
+   await route("publicar/lost");const f=page.locator("#real-occurrence-form");
+   await f.locator('[name=city]').fill("Campo Grande");await f.locator('[name=region]').fill("Centro");
+   await f.locator('[name=description]').fill("Registro de auditoria com três fotografias.");
+   await f.locator('[name=photo]').setInputFiles(["hex.png","bold.png","gargamel.png"].map(name=>path.join(__dirname,"..","assets",name)));
+   await f.locator('[name=rights]').check();await f.locator('button[type=submit]').click();
+   await page.waitForURL("**/#pet/*");
+   for(const width of [1440,390,320]){
+    await page.setViewportSize({width,height:900});await page.reload();
+    await page.locator(".bp-photo-count").getByText("1 / 3",{exact:true}).waitFor();
+    const geometry=await page.locator(".bp-photo-track").evaluate(track=>({w:track.clientWidth,scroll:track.scrollWidth,slides:[...track.children].map(slide=>({x:slide.getBoundingClientRect().left,w:slide.getBoundingClientRect().width}))}));
+    assert.ok(geometry.w>0 && geometry.scroll>=geometry.w*2.95);
+    assert.ok(geometry.slides.every((slide,index)=>index===0||slide.x>=geometry.slides[index-1].x+geometry.slides[index-1].w-1));
+    await page.getByRole("button",{name:"Próxima foto"}).click();
+    await page.locator(".bp-photo-count").getByText("2 / 3",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"Próxima foto"}).click();
+    await page.locator(".bp-photo-count").getByText("3 / 3",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"Foto anterior"}).click();
+    await page.locator(".bp-photo-count").getByText("2 / 3",{exact:true}).waitFor();
+   }
+   await page.setViewportSize({width:1440,height:900});
+  });
   console.log("AUDIT_RESULTS",JSON.stringify(results));console.log("BROWSER_ERRORS",JSON.stringify(errors));
   if(results.some(x=>!x.passed)||errors.length)process.exitCode=1;
  }finally{await browser.close();}
