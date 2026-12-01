@@ -431,7 +431,8 @@ async function assertNavigation(page, width, admin = false) {
         await page.getByRole("link",{name:"Visualizar anúncio relacionado"}).click();
         await page.getByRole("heading",{name:"Visualização do anúncio"}).waitFor();
         await page.locator(".admin-content .back-link").click();
-        await page.waitForURL("**/#admin/denuncias/"+report.id);
+        await page.waitForURL(url=>url.searchParams.get("avaliacao")==="1" && url.hash==="#admin/denuncias/"+report.id);
+        await page.getByRole("heading",{name:"Detalhes da denúncia"}).waitFor();
       }
       for(const route of ["admin/usuarios","admin/ocorrencias","admin/denuncias","admin/moderacao","admin/empresas"]){
         await page.goto(visitEvaluation(route));
