@@ -691,18 +691,20 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       const data = read();
       const owner = requireSession();
       checkPetLink(data, input.pet_id, owner);
-      if (!["lost","found"].includes(input.type) || !["public","private"].includes(input.visibility)) throw Error("Tipo ou visibilidade do alerta inválidos.");
+      if (!["lost","found"].includes(input.type) || (input.visibility !== undefined && input.visibility !== "public")) throw Error("Tipo ou visibilidade do alerta inválidos. Novos alertas são públicos.");
       const legacyPet = input.type === "found" && input.pet_id ? data.pets.find(pet=>pet.id===input.pet_id) : null;
-      const row = { ...normalizeOccurrence({...input,found_traits:input.found_traits || (legacyPet ? traitsFromPet(legacyPet) : undefined),status:"active"}), type:input.type, visibility:input.visibility, id: crypto.randomUUID(), owner_id: owner, status: "active", created_at: new Date().toISOString(), updated_at: new Date().toISOString(), is_owner: true };
+      const row = { ...normalizeOccurrence({...input,visibility:"public",found_traits:input.found_traits || (legacyPet ? traitsFromPet(legacyPet) : undefined),status:"active"}), type:input.type, visibility:"public", id: crypto.randomUUID(), owner_id: owner, status: "active", created_at: new Date().toISOString(), updated_at: new Date().toISOString(), is_owner: true };
       data.occurrences.push(row); write(data); return copy(row);
     },
-    async updateOccurrence(id, patch) {
+    async updateOccurrence(id, patch, {publish=false}={}) {
       const data=read(), row=found(mine(data.occurrences,id),"Alerta");
       if (["id","owner_id","status","visibility","type","created_at","is_owner"].some(key=>Object.hasOwn(patch,key))) throw Error("Use a operação específica para alterar a situação do alerta.");
       checkPetLink(data,patch.pet_id,row.owner_id);
       const legacyPet=row.type==="found" && row.pet_id ? data.pets.find(pet=>pet.id===row.pet_id) : null;
-      const normalized=normalizeOccurrence({...row,...patch,found_traits:patch.found_traits || row.found_traits || (legacyPet ? traitsFromPet(legacyPet) : undefined)});
-      Object.assign(row,normalized,{updated_at:new Date().toISOString()}); write(data);
+      if(publish && row.visibility!=="private") throw Error("Apenas registros ainda não publicados podem ser publicados por esta operação.");
+      const visibility=publish ? "public" : row.visibility;
+      const normalized=normalizeOccurrence({...row,...patch,visibility,found_traits:patch.found_traits || row.found_traits || (legacyPet ? traitsFromPet(legacyPet) : undefined)});
+      Object.assign(row,normalized,{visibility,updated_at:new Date().toISOString()}); write(data);
       return {...copy(row),is_owner:true};
     },
     async setOccurrenceStatus(id, status) {
@@ -837,11 +839,11 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     async listPhotos(id) {
       const data = read(), occurrence = data.occurrences.find((row) => row.id === id);
       if (!occurrence || (occurrence.visibility !== "public" && occurrence.owner_id !== (currentRole() ? currentId() : null))) return [];
-      return copy(data.occurrencePhotos.filter((row) => row.occurrence_id === id));
+      return copy(data.occurrencePhotos.filter((row) => row.occurrence_id === id).sort((a,b)=>Number(b.is_cover)-Number(a.is_cover)));
     },
     async listPublicCoverPhotos(ids) {
       const data = read(); const publicIds = new Set(data.occurrences.filter((row) => row.visibility === "public").map((row) => row.id));
-      return copy(data.occurrencePhotos.filter((row) => ids.includes(row.occurrence_id) && publicIds.has(row.occurrence_id)));
+      return copy(data.occurrencePhotos.filter((row) => ids.includes(row.occurrence_id) && publicIds.has(row.occurrence_id)).sort((a,b)=>Number(b.is_cover)-Number(a.is_cover)));
     },
     async listPetPhotos(id) {
       const data = read();
@@ -850,12 +852,37 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     },
     async uploadPetPhoto(id, file) { found(mine(read().pets, id), "Animal"); return savePhoto("petPhotos", "pet_id", id, file); },
     async uploadOccurrencePhoto(id, file) { found(mine(read().occurrences, id), "Alerta"); return savePhoto("occurrencePhotos", "occurrence_id", id, file); },
+    async replaceOccurrencePhoto(id, file) {
+      const owner=requireSession();
+      found(mine(read().occurrences,id),"Alerta");
+      if(!["image/jpeg","image/png","image/webp"].includes(file.type)||!file.size||file.size>5*1024*1024) throw Error("Use JPEG, PNG ou WebP de até 5 MiB.");
+      const photo={id:crypto.randomUUID(),occurrence_id:id,uploaded_by:owner,storage_path:"local/"+crypto.randomUUID(),mime_type:file.type,byte_size:file.size,created_at:new Date().toISOString(),is_cover:true};
+      await photoOperation("readwrite",store=>store.put(file,photo.storage_path));
+      try {
+        if(requireSession()!==owner) throw Error("A conta mudou durante o envio da foto.");
+        const data=read();
+        found(mine(data.occurrences,id),"Alerta");
+        const existing=data.occurrencePhotos.filter(row=>row.occurrence_id===id);
+        const previous=existing.find(row=>row.is_cover)||existing[0];
+        data.occurrencePhotos=data.occurrencePhotos.filter(row=>row.id!==previous?.id);
+        for(const row of data.occurrencePhotos) if(row.occurrence_id===id) row.is_cover=false;
+        data.occurrencePhotos.unshift(photo);
+        if(previous?.storage_path.startsWith("local/") && ![...data.petPhotos,...data.occurrencePhotos].some(row=>row.storage_path===previous.storage_path)) data.pendingPhotoCleanup=[...new Set([...data.pendingPhotoCleanup,previous.storage_path])];
+        write(data);
+      } catch(error) {
+        await photoOperation("readwrite",store=>store.delete(photo.storage_path));
+        throw error;
+      }
+      await retryPhotoCleanup();
+      return copy(photo);
+    },
     async reusePetPhotosForOccurrence(petId, occurrenceId) {
       const data = read(); found(mine(data.pets, petId), "Animal"); const occurrence=found(mine(data.occurrences, occurrenceId), "Alerta");
       if(occurrence.pet_id!==petId) throw Error("As fotos precisam pertencer ao animal vinculado ao alerta.");
       const existing = data.occurrencePhotos.filter((row) => row.occurrence_id === occurrenceId);
       const reused = data.petPhotos.filter((row) => row.pet_id === petId && !existing.some((photo) => photo.storage_path === row.storage_path))
-        .slice(0, Math.max(0, 5 - existing.length)).map((row) => ({ ...row, id: crypto.randomUUID(), occurrence_id: occurrenceId }));
+        .slice(0, Math.max(0, 5 - existing.length)).map((row) => ({ ...row, id: crypto.randomUUID(), occurrence_id: occurrenceId, is_cover: false }));
+      if(!existing.length && reused.length) reused[0].is_cover=true;
       data.occurrencePhotos.push(...reused); write(data); return copy(reused);
     },
     async downloadPhoto(path) {
