@@ -348,10 +348,13 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     return row;
   };
   const occurrenceStatuses = new Set(["active", "located", "reunited", "closed"]);
-  const acceptsSightings = row => row?.status === "active" && row.visibility === "public";
+  const acceptsSightings = row => row?.type === "lost" && row.status === "active" && row.visibility === "public";
   const requireOpenSearch = row => {
-    if (!acceptsSightings(row)) throw Error("Este alerta não está em busca ativa e não recebe novos avistamentos.");
+    if (!acceptsSightings(row)) throw Error("Somente alertas públicos de animais desaparecidos em busca ativa recebem avistamentos.");
     return row;
+  };
+  const validateFoundContact = row => {
+    if (row.type === "found" && row.visibility === "public" && row.status === "active" && (row.contact_enabled !== true || !/^55\\d{10,11}$/.test(row.contact_whatsapp || ""))) throw Error("Informe um WhatsApp válido e autorize o contato para publicar um animal encontrado.");
   };
   const checkPetLink = (data, petId, ownerId) => {
     if (petId && !data.pets.some(pet => pet.id === petId && pet.owner_id === ownerId))
@@ -638,12 +641,16 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       checkPetLink(data, input.pet_id, owner);
       if (!["lost","found"].includes(input.type) || !["public","private"].includes(input.visibility)) throw Error("Tipo ou visibilidade do alerta inválidos.");
       const row = { ...input, id: crypto.randomUUID(), owner_id: owner, status: "active", created_at: new Date().toISOString(), updated_at: new Date().toISOString(), is_owner: true };
+      if(row.type === "found") row.reward_cents = 0;
+      validateFoundContact(row);
       data.occurrences.push(row); write(data); return copy(row);
     },
     async updateOccurrence(id, patch) {
       const data=read(), row=found(mine(data.occurrences,id),"Alerta");
       if (["id","owner_id","status","visibility","type","created_at","is_owner"].some(key=>Object.hasOwn(patch,key))) throw Error("Use a operação específica para alterar a situação do alerta.");
       checkPetLink(data,patch.pet_id,row.owner_id);
+      if(row.type==="found") patch={...patch,reward_cents:0};
+      validateFoundContact({...row,...patch});
       return { ...update("occurrences", id, patch, "Alerta"), is_owner: true };
     },
     async setOccurrenceStatus(id, status) {
@@ -652,6 +659,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       if (row.visibility === "under_review") throw Error("Aguarde a análise da moderação para alterar a situação.");
       if (row.status === status) return true;
       if (row.status !== "active" && status !== "active") throw Error("Reabra a busca antes de alterar a situação.");
+      validateFoundContact({...row,status});
       row.status=status; row.updated_at=new Date().toISOString(); write(data); return true;
     },
     async getOccurrencePublicLocation(id) {
@@ -680,13 +688,13 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
           || (filters.status && filters.status !== occurrence.status)
           || (filters.since && occurrence.last_seen_at < filters.since)) return [];
         return [{ ...point, id: point.occurrence_id, category: "last-known", city: occurrence.city, region: occurrence.region,
-          title: "Última região conhecida", event_at: occurrence.last_seen_at, occurrence_status: occurrence.status,
+          title: occurrence.type === "found" ? "Região onde foi encontrado" : "Última região conhecida", event_at: occurrence.last_seen_at, occurrence_status: occurrence.status,
           description: point.public_description }];
       });
       const sightingPoints = data.sightingPoints.flatMap((point) => {
         const sighting = data.sightings.find((row) => row.id === point.sighting_id && row.status === "reviewed");
         const occurrence = data.occurrences.find((row) => row.id === sighting?.occurrence_id && row.visibility === "public");
-        if (!point.approved_by_tutor || !occurrence || (filters.occurrenceId && filters.occurrenceId !== occurrence.id)
+        if (!point.approved_by_tutor || !occurrence || occurrence.type !== "lost" || (filters.occurrenceId && filters.occurrenceId !== occurrence.id)
           || (filters.city && !occurrence.city.toLowerCase().includes(filters.city.toLowerCase()))
           || (filters.region && !occurrence.region.toLowerCase().includes(filters.region.toLowerCase()))
           || (filters.status && filters.status !== occurrence.status)
