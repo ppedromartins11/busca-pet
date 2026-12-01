@@ -21,6 +21,85 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const protectedRoutes = new Set(["favoritos", "minha-conta", "minha-empresa", "agenda", "carteirinha", "meus-animais", "novo-animal", "animal", "editar-animal", "publicar", "editar", "painel-tutor", "avistamento", "denunciar", "admin"]);
   let generation = 0;
+  let renderedHash = "", renderedOwner = "", returningPet = null;
+  const routeDrafts = new Map();
+  const completedForms = new WeakSet();
+  const dirtyForms = new WeakSet();
+  const currentHash = () => location.hash || "#home";
+  const authRoute = hash => /^#(?:login|registro|cadastro-empresa|esqueci-senha|redefinir-senha|verificar-email)(?:[/?]|$)/.test(hash);
+  const safeHash = hash => typeof hash === "string" && /^#[a-z-]+(?:\/[a-z0-9-]+){0,2}(?:\?from=[a-z-]+)?$/i.test(hash);
+  function rememberScreen() {
+    if (!renderedHash || renderedOwner !== (user()?.id || "guest")) return;
+    const forms = [...document.querySelectorAll("#real-screen form[id]")].filter(form => !completedForms.has(form) && !form.hasAttribute("aria-busy") && dirtyForms.has(form));
+    const records = forms.map(form => ({
+      id: form.id,
+      fields: [...form.elements].filter(field => field.name && !field.disabled && !["submit","button","hidden","reset"].includes(field.type)
+        && !/password|senha|recovery_code/i.test(field.name)).map(field => ({
+          name: field.name, type: field.type,
+          value: field.type === "file" ? [...(field.files || [])] : field.type === "checkbox" || field.type === "radio" ? field.checked : field.value,
+        })),
+    }));
+    if (!records.length) return;
+    routeDrafts.delete(renderedHash);
+    routeDrafts.set(renderedHash, { owner: renderedOwner, records, scroll: window.scrollY,
+      hasMap: Boolean(pointPicker), point: selectedPoint ? {...selectedPoint} : null, removePoint: removeExistingPoint });
+    while (routeDrafts.size > 8) routeDrafts.delete(routeDrafts.keys().next().value);
+  }
+  function restoreScreen(hash) {
+    const saved = routeDrafts.get(hash);
+    if (!saved || saved.owner !== (user()?.id || "guest")) return;
+    routeDrafts.delete(hash);
+    let restored = false;
+    for (const record of saved.records) {
+      const form = document.getElementById(record.id);
+      if (!form || !form.matches("#real-screen form")) continue;
+      if (saved.hasMap && form.querySelector(".geo-picker")) {
+        const kind = record.id === "real-sighting-form" ? "sighting" : "occurrence";
+        pointPicker?.destroy();
+        mountPointPicker(kind, null, saved.point);
+        removeExistingPoint = saved.removePoint;
+      }
+      for (const entry of record.fields) {
+        const field = form.elements.namedItem(entry.name);
+        if (!field || field.disabled || field.type !== entry.type) continue;
+        if (entry.type === "file") {
+          if (!entry.value.length) continue;
+          try {
+            const transfer = new DataTransfer();
+            for (const file of entry.value) transfer.items.add(file);
+            field.files = transfer.files;
+            field.dispatchEvent(new Event("change", {bubbles:true}));
+          } catch { message("Seu preenchimento foi recuperado. Selecione novamente as fotografias."); }
+        } else if (entry.type === "checkbox" || entry.type === "radio") field.checked = entry.value;
+        else field.value = entry.value;
+      }
+      dirtyForms.add(form);
+      restored = true;
+    }
+    if (restored) requestAnimationFrame(() => { if (currentHash() === hash) window.scrollTo(0, saved.scroll); });
+  }
+  function followLink(hash) {
+    if (!safeHash(hash) || currentHash() === hash) return;
+    history.pushState({bpBack:currentHash()}, "", hash);
+    void render();
+  }
+  function backFromLink(fallback) {
+    const previous = history.state?.bpBack;
+    if (safeHash(previous) && previous !== currentHash()
+        && (!authRoute(previous) || authRoute(currentHash()))) {
+      history.back();
+    } else followLink(fallback);
+  }
+  function showLegal(route, link) {
+    const dialog = document.querySelector("#real-dialog");
+    const info = legalContent(route);
+    if (!info || dialog.open) return;
+    lastDialogFocus = link;
+    dialog.setAttribute("aria-labelledby", "legal-dialog-title");
+    dialog.innerHTML = `<h2 id="legal-dialog-title">${esc(info[0])}</h2><p>${esc(info[1])}</p><div class="actions"><button class="btn primary" type="button" data-action="close-dialog">Voltar</button></div>`;
+    dialog.showModal();
+    dialog.querySelector("button")?.focus();
+  }
   let favoriteIds = new Set();
   let filters = { query: "", type: "", status: "" };
   let homeFocusTarget = "";
@@ -154,7 +233,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     root.classList.toggle("local-preview", localPreview);
     if(localPreview) void window.BPLocalPreview.retryPhotoCleanup().catch(()=>{});
     root.innerHTML = `<header class="app-header"><a class="logo" href="#home" aria-label="BuscaPet, início">${icon("paw")}<span class="wordmark">Busca<strong>Pet</strong></span></a><nav class="main-nav" aria-label="Navegação principal" id="real-nav"></nav><div class="header-actions" id="real-header-actions"></div><button class="menu-toggle" type="button" aria-controls="real-mobile-nav" aria-expanded="false" aria-label="Abrir menu"><span aria-hidden="true">☰</span><span>Menu</span></button><nav class="mobile-nav" id="real-mobile-nav" aria-label="Menu móvel" hidden></nav></header><div id="real-toast" class="toast" role="status" aria-live="polite"></div><section id="real-screen" class="screen current" aria-live="off"></section><dialog id="real-dialog" class="dialog"></dialog>`;
-    document.querySelector("#real-dialog").addEventListener("close", () => lastDialogFocus?.focus());
+    document.querySelector("#real-dialog").addEventListener("close", () => { document.querySelector("#real-dialog").removeAttribute("aria-labelledby"); lastDialogFocus?.focus(); });
     window.matchMedia("(min-width: 1200px)").addEventListener("change", (event) => {
       closeDesktopMenus();
       if (event.matches) closeMobileMenu();
@@ -387,17 +466,19 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     const occurrence = kind === "occurrence";
     return `<fieldset class="geo-picker full"><legend>${occurrence ? "Última região conhecida" : "Região do avistamento"} (opcional)</legend><p>Use sua localização atual para ir direto à sua região, ou navegue no mapa. Depois, toque no lugar onde o animal foi visto pela última vez ou arraste o marcador. Pelo teclado, mova o mapa com as setas e use "Marcar centro do mapa". Amplie o mapa para marcar o local com mais precisão. O marcador indica sua escolha nesta tela; a área roxa mostra o centro aproximado que será publicado, com raio de 900 metros.</p><div class="geo-picker-location-actions"><button class="btn secondary" type="button" data-action="locate-point">${icon("pin")} Usar minha localização atual</button><span class="hint">Centraliza o mapa; não marca nem publica sua posição automaticamente.</span></div><p id="point-location-status" class="geo-picker-location-status" role="status" aria-live="polite"></p><div class="geo-picker-map" id="${kind}-point-map" role="application" aria-label="Escolha uma região aproximada no mapa"></div><div class="actions"><button class="btn secondary small" type="button" data-action="choose-center">Marcar centro do mapa</button><button class="btn secondary small" type="button" data-action="clear-point">Remover região marcada</button></div><p id="point-selection-status" role="status">Nenhuma região marcada.</p><label>Referência pública da região<input class="control" name="location_description" maxlength="200" placeholder="Ex.: perto da praça central"></label><label class="check-label"><input type="checkbox" name="location_consent"><span>Autorizo divulgar esta região aproximada no mapa público${occurrence ? "." : " somente após revisão e aprovação do tutor."}</span></label></fieldset>`;
   }
-  function mountPointPicker(kind, initial = null) {
+  function mountPointPicker(kind, initial = null, restoredPoint = null) {
     const target = document.querySelector(`#${kind}-point-map`);
     if (!target) return;
     selectedPoint = null;
     removeExistingPoint = false;
     pointPicker = createPointPicker(target, {
-      initial: kind === "occurrence" ? initial : null,
+      initial: restoredPoint || (kind === "occurrence" ? initial : null),
       center: kind === "sighting" ? initial : null,
       localPresentation: localPreview,
       onChange: (point, { existing } = {}) => {
       selectedPoint = point;
+      const form = target.closest("form");
+      if (form && !existing) dirtyForms.add(form);
       const status = document.querySelector("#point-selection-status");
       if (status) status.textContent = existing
         ? "Região publicada anteriormente. Arraste o marcador ou toque no mapa para alterá-la."
@@ -641,7 +722,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     authPage("Entre no BuscaPet", "Acesse sua conta para acompanhar animais, alertas e avistamentos.", `<form class="form auth-form" id="real-login"><label>E-mail<input class="control" type="email" name="email" autocomplete="email" required></label>${password("password", "Senha", "current-password")}<p class="form-error" role="alert"></p><button class="btn primary" type="submit">Entrar</button><div class="auth-links"><a href="#esqueci-senha">Esqueci minha senha</a><a href="#registro">Criar conta</a>${localPreview ? '<a href="#cadastro-empresa">Cadastrar empresa</a>' : ""}</div></form>`);
   }
   function registration() {
-    authPage("Crie sua conta", "Cadastre-se para organizar suas buscas e acompanhar seus animais.", `<form class="form auth-form" id="real-registration"><label>Nome completo<input class="control" name="name" autocomplete="name" minlength="2" maxlength="80" required></label><label>E-mail<input class="control" type="email" name="email" autocomplete="email" required></label>${password("password", "Senha", "new-password")}<p class="hint">Use pelo menos 8 caracteres.</p>${password("passwordConfirmation", "Confirmação da senha", "new-password")}<label class="check-label"><input type="checkbox" name="acceptTerms" required><span>Li e aceito os <a href="#termos" target="_blank" rel="noopener">Termos de Uso</a>.</span></label><label class="check-label"><input type="checkbox" name="acceptPrivacy" required><span>Li a <a href="#privacidade" target="_blank" rel="noopener">Política de Privacidade</a>.</span></label><p class="form-error" role="alert"></p><button class="btn primary" type="submit">Criar conta</button><p class="auth-footer">Já tem conta? <a href="#login">Entrar</a></p>${localPreview ? '<p class="auth-footer">Representa um negócio pet? <a href="#cadastro-empresa">Cadastre sua empresa</a></p>' : ""}${localPreview ? '<p class="hint">Sua conta e seus dados ficam armazenados neste navegador, sem sincronização entre dispositivos. Use uma senha exclusiva para o BuscaPet.</p>' : ""}</form>`);
+    authPage("Crie sua conta", "Cadastre-se para organizar suas buscas e acompanhar seus animais.", `<form class="form auth-form" id="real-registration"><label>Nome completo<input class="control" name="name" autocomplete="name" minlength="2" maxlength="80" required></label><label>E-mail<input class="control" type="email" name="email" autocomplete="email" required></label>${password("password", "Senha", "new-password")}<p class="hint">Use pelo menos 8 caracteres.</p>${password("passwordConfirmation", "Confirmação da senha", "new-password")}<label class="check-label"><input type="checkbox" name="acceptTerms" required><span>Li e aceito os <a href="#termos" data-legal="termos">Termos de Uso</a>.</span></label><label class="check-label"><input type="checkbox" name="acceptPrivacy" required><span>Li a <a href="#privacidade" data-legal="privacidade">Política de Privacidade</a>.</span></label><p class="form-error" role="alert"></p><button class="btn primary" type="submit">Criar conta</button><p class="auth-footer">Já tem conta? <a href="#login">Entrar</a></p>${localPreview ? '<p class="auth-footer">Representa um negócio pet? <a href="#cadastro-empresa">Cadastre sua empresa</a></p>' : ""}${localPreview ? '<p class="hint">Sua conta e seus dados ficam armazenados neste navegador, sem sincronização entre dispositivos. Use uma senha exclusiva para o BuscaPet.</p>' : ""}</form>`);
   }
 
   const businessKinds = Object.freeze({
@@ -671,7 +752,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   function businessSignup() {
     if (!localPreview) return unavailable("Cadastro empresarial indisponível");
     authPage("Cadastre sua empresa", "Crie uma conta comercial e divulgue seus serviços na Rede de Apoio após aprovação.",
-      `<form class="form auth-form" id="real-business-registration"><label>Nome do responsável *<input class="control" name="name" minlength="2" maxlength="80" required></label><label>E-mail de acesso *<input class="control" name="email" type="email" autocomplete="email" required></label>${password("password", "Senha", "new-password")}${password("passwordConfirmation", "Confirmar senha", "new-password")}${businessFields()}<label class="check-label"><input type="checkbox" name="acceptTerms" required><span>Aceito os <a href="#termos" target="_blank" rel="noopener">Termos de Uso</a>.</span></label><label class="check-label"><input type="checkbox" name="acceptPrivacy" required><span>Li a <a href="#privacidade" target="_blank" rel="noopener">Política de Privacidade</a>.</span></label><p class="form-error" role="alert"></p><button type="submit" class="btn primary">Solicitar cadastro empresarial</button><p class="hint">O cadastro é analisado pelo administrador e fica visível apenas após aprovação. As informações ficam neste navegador e não são sincronizadas entre dispositivos. Use uma senha exclusiva para o BuscaPet.</p><a href="#login">Já tenho conta</a></form>`);
+      `<form class="form auth-form" id="real-business-registration"><label>Nome do responsável *<input class="control" name="name" minlength="2" maxlength="80" required></label><label>E-mail de acesso *<input class="control" name="email" type="email" autocomplete="email" required></label>${password("password", "Senha", "new-password")}${password("passwordConfirmation", "Confirmar senha", "new-password")}${businessFields()}<label class="check-label"><input type="checkbox" name="acceptTerms" required><span>Aceito os <a href="#termos" data-legal="termos">Termos de Uso</a>.</span></label><label class="check-label"><input type="checkbox" name="acceptPrivacy" required><span>Li a <a href="#privacidade" data-legal="privacidade">Política de Privacidade</a>.</span></label><p class="form-error" role="alert"></p><button type="submit" class="btn primary">Solicitar cadastro empresarial</button><p class="hint">O cadastro é analisado pelo administrador e fica visível apenas após aprovação. As informações ficam neste navegador e não são sincronizadas entre dispositivos. Use uma senha exclusiva para o BuscaPet.</p><a href="#login">Já tenho conta</a></form>`);
   }
   async function myBusinessPage(ticket) {
     if (!localPreview || user()?.activeRole !== "parceiro") return adminDenied();
@@ -1450,17 +1531,26 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   function unavailable(heading = "Página indisponível") {
     setPage(shell(heading, "Este recurso ainda não está disponível nesta versão.", '<a class="btn primary" href="#home">Voltar aos alertas</a>', true), heading);
   }
-  function staticPage(route) {
-    const content = {
+  function legalContent(route) {
+    return {
       services: ["Rede de apoio", "Ainda não há parceiros ou serviços cadastrados para divulgação. Compartilhe apenas informações públicas dos alertas e registre pistas pelo BuscaPet."],
       sobre: ["Sobre o BuscaPet", "O BuscaPet ajuda tutores a organizar alertas e avistamentos com localização aproximada. Os registros desta instalação ficam no navegador, sem sincronização entre dispositivos."],
       termos: ["Termos de Uso", "Utilize apenas dados e imagens que você tem autorização para divulgar. Não publique informações pessoais de terceiros e não use o BuscaPet para situações de emergência."],
       privacidade: ["Privacidade", "O BuscaPet utiliza os dados cadastrados dos animais, alertas e avistamentos para organizar as buscas. O mapa exibe apenas regiões aproximadas autorizadas. As informações cadastradas ficam salvas neste navegador e não são sincronizadas com outros dispositivos."],
     }[route];
+  }
+  function staticPage(route) {
+    const content = legalContent(route);
     if (!content) return unavailable();
     setPage(shell(content[0], content[1], '<a class="btn secondary" href="#home">Voltar</a>', true), content[0]);
   }
   async function render() {
+    const hash = currentHash(), owner = user()?.id || "guest";
+    if (renderedOwner && renderedOwner !== owner) { routeDrafts.clear(); returningPet = null; }
+    else if (hash !== renderedHash) rememberScreen();
+    renderedHash = hash; renderedOwner = owner;
+    const dialog = document.querySelector("#real-dialog");
+    if (dialog?.open) dialog.close();
     const ticket = ++generation;
     releasePhotos();
     posterContext = null;
@@ -1482,7 +1572,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       favoriteIds = localPreview && user()?.status === "active" ? new Set(await D.listFavoriteIds()) : new Set();
       if(ticket!==generation)return;
       chrome(route === "map" ? "mapa" : route);
-      if (localPreview && route === "admin") return localAdminPage(id, detailId, ticket);
+      if (localPreview && route === "admin") return await localAdminPage(id, detailId, ticket);
       if (route === "admin" && (["ocorrencias", "denuncias", "moderacao"].includes(id)
         ? !window.BPPermissions?.can("moderate")
         : !window.BPPermissions?.can("viewAdminDashboard"))) {
@@ -1537,6 +1627,18 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       else staticPage(route);
     } catch (error) {
       if (ticket === generation) setPage(shell("Não foi possível carregar", fail(error), '<button class="btn primary" data-action="retry">Tentar novamente</button>', true), "Erro");
+    } finally {
+      if (ticket === generation && currentHash() === hash) {
+        restoreScreen(hash);
+        if (returningPet?.hash === hash) {
+          const select = document.querySelector("#real-occurrence-form [name=pet_id], #real-care-form [name=pet_id]");
+          if (select && [...select.options].some(option => option.value === returningPet.id)) {
+            select.value = returningPet.id;
+            select.dispatchEvent(new Event("change", {bubbles:true}));
+          }
+          returningPet = null;
+        }
+      }
     }
   }
   async function busy(form, task) {
@@ -1545,7 +1647,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     if (button) { button.disabled = true; button.textContent = "Aguarde…"; }
     form.setAttribute("aria-busy", "true");
     form.querySelector(".form-error").textContent = "";
-    try { await task(); }
+    try { await task(); completedForms.add(form); if (currentHash() === renderedHash) routeDrafts.delete(renderedHash); }
     catch (error) { form.querySelector(".form-error").textContent = fail(error); }
     finally { if (button) { button.disabled = false; button.textContent = label; } form.removeAttribute("aria-busy"); }
   }
@@ -1793,7 +1895,11 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         }
         clearFormDraft(form);
         message(uploadFailure ? `Animal salvo, mas uma foto não foi enviada: ${uploadFailure}` : "Animal salvo.");
-        navigate(url("animal", row.id));
+        const origin = history.state?.bpBack;
+        if (!form.dataset.id && /^#(?:publicar\/(?:lost|found)|agenda(?:\/[a-z0-9-]+)?)$/.test(origin || "")) {
+          returningPet = {hash:origin, id:row.id};
+          history.back();
+        } else navigate(url("animal", row.id));
       } else if (form.id === "real-occurrence-form") {
         const amount = Number(formValue(form, "reward") || 0);
         if (!Number.isFinite(amount) || amount < 0 || amount > 1000000) throw Error("Recompensa inválida.");
@@ -1878,6 +1984,21 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   }
   async function onClick(event) {
     if (handleDesktopMenuClick(event)) return;
+    const link = event.target.closest("a[href^=\"#\"]");
+    if (link && !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !link.target) {
+      const hash = link.getAttribute("href");
+      if (safeHash(hash)) {
+        event.preventDefault();
+        if (link.dataset.legal) { showLegal(link.dataset.legal, link); return; }
+        const currentForm = link.closest("form") || document.querySelector("#real-screen form");
+        const hasSecret = currentForm && [...currentForm.elements].some(field => /password|senha|recovery_code/i.test(field.name || "") && field.value);
+        if (hasSecret && hash !== currentHash() && !window.confirm("Ao sair, será necessário digitar a senha ou o código novamente. Deseja continuar?")) return;
+        const label = link.textContent.trim();
+        if (link.classList.contains("back-link") || /^(?:‹\\s*)?(?:Voltar\\b|Cancelar$)/i.test(label)) backFromLink(hash);
+        else followLink(hash);
+        return;
+      }
+    }
     const navAction = event.target.closest("[data-nav-action]");
     if (event.target.closest("#real-mobile-nav a, #real-mobile-nav [data-nav-action]")) closeMobileMenu();
     if (navAction?.dataset.navAction === "accessibility") {
@@ -2048,6 +2169,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         target.setAttribute("aria-label", `${show ? "Ocultar" : "Mostrar"} senha`);
         target.setAttribute("aria-pressed", String(show));
       } else if (action === "logout") {
+        routeDrafts.clear(); returningPet = null;
         const previousRoute = location.hash || "#home";
         navigate("#login");
         try { await A.signOut(); }
@@ -2058,6 +2180,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       } else if (action === "clear-local-preview" && localPreview) {
         confirmDialog("Apagar dados locais?", "Animais, alertas, avistamentos, denúncias, decisões administrativas, fotos e rascunhos locais serão excluídos deste navegador. Esta ação não pode ser desfeita.", "confirm-clear-local-preview", "local");
       } else if (action === "confirm-clear-local-preview" && localPreview) {
+        routeDrafts.clear(); returningPet = null;
         await window.BPLocalPreview.clear();
         filters = { query: "", type: "", status: "" };
         homeFocusTarget = "";
@@ -2068,6 +2191,8 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         const form = target.closest("form");
         if (!form || !window.confirm("Descartar o rascunho deste formulário? Esta ação não pode ser desfeita.")) return;
         clearFormDraft(form);
+        routeDrafts.delete(currentHash());
+        dirtyForms.delete(form);
         message("Rascunho descartado.");
         void render();
       } else if (action === "retry") void render();
@@ -2108,6 +2233,8 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     } catch (error) { message(fail(error)); }
   }
   function onInput(event) {
+    const form = event.target.closest?.("#real-screen form");
+    if (form) { dirtyForms.add(form); completedForms.delete(form); }
     if (event.target.id === "registered-business-filter" && localPreview) {
       const search = event.target.value.toLocaleLowerCase("pt-BR").trim();
       let visible = 0;
@@ -2179,6 +2306,8 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     }
   }
   function onChange(event) {
+    const form = event.target.closest?.("#real-screen form");
+    if (form) { dirtyForms.add(form); completedForms.delete(form); }
     if (event.target.id === "poster-show-phone" && posterContext?.canvas?.isConnected) {
       drawPoster(posterContext.canvas, posterContext.row, posterContext.image,
         event.target.checked === true);
