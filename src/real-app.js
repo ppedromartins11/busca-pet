@@ -564,7 +564,8 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     if (ticket !== generation) return;
     if (!row) return unavailable("Alerta indisponível");
     const mine = row.is_owner === true;
-    const canReport = row.status === "active" && row.visibility === "public" && (!mine || localPreview);
+    const searchActive = row.status === "active" && row.visibility === "public";
+    const canReport = searchActive && (!mine || localPreview);
     const contactAvailable = localPreview && row.status === "active" && row.visibility === "public"
       && row.contact_enabled && /^55\d{10,11}$/.test(row.contact_whatsapp || "") && !mine;
     const contactAction = contactAvailable
@@ -573,7 +574,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     const reportLink = canReport
       ? `<a class="btn secondary" href="${url("denunciar", id)}">${user() ? "Denunciar alerta" : "Entrar para denunciar"}</a>`
       : "";
-    setPage(shell(types[row.type], `${row.city} · ${row.region}`, `<a class="back-link" href="#home">‹ Voltar aos alertas</a><div class="detail-layout"><div><div id="real-photo-gallery" class="detail-photo"><span class="photo-placeholder">${icon("paw")}<small>Sem foto</small></span></div></div><div><div class="fact-line"><span class="tag">${states[row.status]}</span><span class="tag">${row.visibility === "public" ? "Público" : "Privado"}</span></div><div class="detail"><div><span class="ico">${icon("pin")}</span><p><small>Local aproximado</small><b>${esc(row.region)} · ${esc(row.city)}</b><small>${esc(row.public_reference || "Sem referência adicional")}</small></p></div><div><span class="ico">${icon("calendar")}</span><p><small>Visto em</small><b>${fmtDate(row.last_seen_at, true)}</b></p></div></div>${rewardMarkup(row,{esc,icon})}<h2 class="section-heading">Descrição</h2><p class="desc">${esc(row.description)}</p><div class="actions">${localPreview && row.visibility === "public" ? favoriteButton(id,favoriteIds.has(id),{esc,icon}) : ""}<a class="btn secondary" href="${url("mapa", id)}">${icon("map")}Ver no mapa</a>${localPreview && row.visibility === "public" ? `<a class="btn secondary" href="${url("cartaz", id)}">Criar cartaz</a>` : ""}${localPreview && row.visibility === "public" && row.status === "active" ? `<a class="btn secondary" href="${url("semelhantes", id)}">Possíveis correspondências</a>` : ""}${canReport ? `<a class="btn primary" href="${url("avistamento", id)}">${user() ? "Registrar avistamento" : "Entrar para registrar avistamento"}</a>` : ""}${reportLink}${contactAction}${mine ? `<a class="btn secondary" href="${url("editar", id)}">Editar alerta</a><a class="btn secondary" href="${url("painel-tutor")}">Minha área</a>` : ""}</div>${mine && row.visibility !== "under_review" ? `<div class="actions" aria-label="Alterar situação do alerta">${nextStates.map((state) => `<button class="btn secondary small" data-action="status" data-id="${esc(id)}" data-status="${state}">Marcar: ${states[state]}</button>`).join("")}</div>` : ""}</div></div><section id="real-sightings" aria-label="Avistamentos autorizados"></section>`, false), "Detalhes do alerta");
+    setPage(shell(types[row.type], `${row.city} · ${row.region}`, `<a class="back-link" href="#home">‹ Voltar aos alertas</a><div class="detail-layout"><div><div id="real-photo-gallery" class="detail-photo"><span class="photo-placeholder">${icon("paw")}<small>Sem foto</small></span></div></div><div><div class="fact-line"><span class="tag">${states[row.status]}</span><span class="tag">${row.visibility === "public" ? "Público" : "Privado"}</span></div><div class="detail"><div><span class="ico">${icon("pin")}</span><p><small>Local aproximado</small><b>${esc(row.region)} · ${esc(row.city)}</b><small>${esc(row.public_reference || "Sem referência adicional")}</small></p></div><div><span class="ico">${icon("calendar")}</span><p><small>Visto em</small><b>${fmtDate(row.last_seen_at, true)}</b></p></div></div>${searchActive ? rewardMarkup(row,{esc,icon}) : ""}${row.status !== "active" ? `<div class="notice" role="status"><strong>Busca encerrada: ${esc(states[row.status])}</strong><p>Este alerta não recebe novos avistamentos ou contatos. O histórico permanece disponível.</p></div>` : ""}<h2 class="section-heading">Descrição</h2><p class="desc">${esc(row.description)}</p><div class="actions">${localPreview && row.visibility === "public" ? favoriteButton(id,favoriteIds.has(id),{esc,icon}) : ""}<a class="btn secondary" href="${url("mapa", id)}">${icon("map")}Ver no mapa</a>${localPreview && row.visibility === "public" ? `<a class="btn secondary" href="${url("cartaz", id)}">Criar cartaz</a>` : ""}${localPreview && row.visibility === "public" && row.status === "active" ? `<a class="btn secondary" href="${url("semelhantes", id)}">Possíveis correspondências</a>` : ""}${canReport ? `<a class="btn primary" href="${url("avistamento", id)}">${user() ? "Registrar avistamento" : "Entrar para registrar avistamento"}</a>` : ""}${reportLink}${contactAction}${mine ? `<a class="btn secondary" href="${url("editar", id)}">Editar alerta</a><a class="btn secondary" href="${url("painel-tutor")}">Minha área</a>` : ""}</div>${mine && row.visibility !== "under_review" ? `<div class="actions" aria-label="Alterar situação do alerta">${nextStates.map((state) => `<button class="btn secondary small" data-action="status" data-id="${esc(id)}" data-status="${state}">Marcar: ${states[state]}</button>`).join("")}</div>` : ""}</div></div><section id="real-sightings" aria-label="Avistamentos autorizados"></section>`, false), "Detalhes do alerta");
     if (localPreview && row.visibility === "under_review") {
       const visibility = document.querySelector(".detail-layout .fact-line .tag:nth-child(2)");
       if (visibility) visibility.textContent = "Oculta para moderação";
@@ -592,7 +593,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       console.error("[BuscaPet][localização]", { code: error?.code, status: error?.status, cause: error?.message });
     });
     void showPhotos(id, ticket);
-    if (mine || localPreview) void showSightings(id, ticket, mine);
+    if (mine || localPreview) void showSightings(id, ticket, mine, searchActive);
   }
 
   let posterContext = null;
@@ -713,7 +714,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       }
     } catch { /* Publicação sem foto legível mantém o texto do alerta. */ }
   }
-  async function showSightings(id, ticket, mine = true) {
+  async function showSightings(id, ticket, mine = true, searchActive = true) {
     try {
       const rows = localPreview ? await D.listVisibleSightings(id) : await D.listSightings(id);
       if (ticket !== generation) return;
@@ -724,9 +725,9 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       catch (error) { console.error("[BuscaPet][avistamentos]", { code: error?.code, cause: error?.message }); }
       if (ticket !== generation) return;
       const locations = new Map(proposed.map((point) => [point.sighting_id, point]));
-      target.innerHTML = `<h2 class="section-heading">${mine ? "Avistamentos recebidos" : "Avistamentos"} (${rows.length})</h2>${mine ? `<p class="hint">Relatos pendentes precisam de revisão. Se houver uma região marcada, você pode aprovar e publicar no mapa em uma única etapa.</p>` : `<p class="hint">Acompanhe seus relatos e as regiões já autorizadas pelo tutor.</p>`}${rows.length ? `<div class="timeline">${rows.map((row) => {
+      target.innerHTML = `<h2 class="section-heading">${mine ? "Avistamentos recebidos" : "Avistamentos"} (${rows.length})</h2>${mine ? `<p class="hint">${searchActive ? "Relatos pendentes precisam de revisão. Se houver uma região marcada, você pode aprovar e publicar no mapa em uma única etapa." : "Histórico de avistamentos. A revisão e novas publicações ficam bloqueadas enquanto a busca estiver inativa."}</p>` : `<p class="hint">Acompanhe seus relatos e as regiões já autorizadas pelo tutor.</p>`}${rows.length ? `<div class="timeline">${rows.map((row) => {
         const point = locations.get(row.id);
-        return `<article><b>${esc(row.area_description)}</b><p>${esc(row.description)}</p>${row.direction ? `<p>Direção informada: ${esc(row.direction)}</p>` : ""}<small>${fmtDate(row.observed_at, true)} · ${row.status === "pending" ? "Aguardando revisão" : row.status === "reviewed" ? "Revisado" : "Rejeitado"}</small>${point ? `<p class="hint">Região proposta para publicação: ${esc(point.public_description)}. ${point.approved_by_tutor ? "Divulgação autorizada." : "Ainda não divulgada."}</p>` : `<p class="hint">Sem região marcada no mapa.</p>`}<div class="actions">${mine && localPreview && point && row.status === "pending" ? `<button type="button" class="btn primary small" data-action="approve-sighting-region" data-id="${esc(row.id)}">Aprovar e publicar no mapa</button>` : ""}${mine && row.status === "pending" ? `<button type="button" class="btn secondary small" data-action="review-sighting" data-id="${esc(row.id)}" data-status="reviewed">Marcar como revisado</button><button type="button" class="btn secondary small" data-action="review-sighting" data-id="${esc(row.id)}" data-status="rejected">Rejeitar relato</button>` : ""}${mine && row.status === "reviewed" && point ? `<button type="button" class="btn secondary small" data-action="publish-sighting" data-id="${esc(row.id)}" data-approved="${!point.approved_by_tutor}">${point.approved_by_tutor ? "Retirar do mapa" : "Autorizar região no mapa"}</button>` : ""}</div></article>`;
+        return `<article><b>${esc(row.area_description)}</b><p>${esc(row.description)}</p>${row.direction ? `<p>Direção informada: ${esc(row.direction)}</p>` : ""}<small>${fmtDate(row.observed_at, true)} · ${row.status === "pending" ? "Aguardando revisão" : row.status === "reviewed" ? "Revisado" : "Rejeitado"}</small>${point ? `<p class="hint">Região proposta para publicação: ${esc(point.public_description)}. ${point.approved_by_tutor ? "Divulgação autorizada." : "Ainda não divulgada."}</p>` : `<p class="hint">Sem região marcada no mapa.</p>`}<div class="actions">${mine && searchActive && localPreview && point && row.status === "pending" ? `<button type="button" class="btn primary small" data-action="approve-sighting-region" data-id="${esc(row.id)}">Aprovar e publicar no mapa</button>` : ""}${mine && searchActive && row.status === "pending" ? `<button type="button" class="btn secondary small" data-action="review-sighting" data-id="${esc(row.id)}" data-status="reviewed">Marcar como revisado</button><button type="button" class="btn secondary small" data-action="review-sighting" data-id="${esc(row.id)}" data-status="rejected">Rejeitar relato</button>` : ""}${mine && row.status === "reviewed" && point && (searchActive || point.approved_by_tutor) ? `<button type="button" class="btn secondary small" data-action="publish-sighting" data-id="${esc(row.id)}" data-approved="${!point.approved_by_tutor}">${point.approved_by_tutor ? "Retirar do mapa" : "Autorizar região no mapa"}</button>` : ""}</div></article>`;
       }).join("")}</div>` : '<p class="hint">Nenhum avistamento disponível.</p>'}`;
     } catch (error) { if(ticket === generation) { const target=document.querySelector("#real-sightings"); if(target) target.innerHTML = `<h2 class="section-heading">Avistamentos</h2><p>Não foi possível consultar os relatos. Tente novamente.</p><button type="button" class="btn secondary" data-action="retry">Atualizar</button>`; } console.error("[BuscaPet][avistamentos]", { code: error?.code, cause: error?.message }); }
   }
@@ -1504,7 +1505,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   async function sightingForm(id, ticket) {
     const row = await D.getOccurrence(id);
     if (ticket !== generation) return;
-    if (!row || row.status !== "active" || row.visibility !== "public") return unavailable("Este alerta não recebe avistamentos");
+    if (!row || row.status !== "active" || row.visibility !== "public") return setPage(shell("Este alerta não recebe avistamentos", "Somente alertas públicos em busca ativa aceitam novas pistas.", `<a class="btn secondary" href="${url("pet", id)}">Voltar ao alerta</a>`, true), "Avistamento indisponível");
     setPage(shell("Registrar avistamento", "Descreva o local aproximado e o momento da observação.", `<p class="notice">O envio sem conta ainda está indisponível. Você está entrando com sua conta para registrar esta pista.</p><form class="form" id="real-sighting-form" data-id="${esc(id)}"><label>Área aproximada *<input class="control" name="area_description" maxlength="200" required></label><label>Quando você viu o animal? *<input class="control" type="datetime-local" name="observed_at" value="${nowLocal()}" max="${nowLocal()}" required><span class="hint">Você pode informar qualquer data e horário anterior ao momento atual.</span></label><button type="button" class="btn secondary small" data-action="sighting-now">Vi o animal agora</button><label>Descrição *<textarea class="control" name="description" minlength="5" maxlength="2000" required></textarea></label><p class="hint">Não inclua endereço residencial ou dados de terceiros. Coordenadas exatas não serão coletadas neste formulário.</p><p class="form-error" role="alert"></p><button class="btn primary" type="submit">Enviar avistamento</button></form>`, true), "Registrar avistamento");
     const form = document.querySelector("#real-sighting-form");
     const description = form?.elements.description?.closest("label");
@@ -2185,7 +2186,8 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         message(target.dataset.status === "reviewed" ? "Relato revisado. Autorize a região separadamente para aparecer no mapa." : "Relato rejeitado.");
       } else if (action === "publish-sighting") {
         await D.setSightingPublication(target.dataset.id, target.dataset.approved === "true");
-        await showSightings(routeInfo().id, generation);
+        const occurrence = await D.getOccurrence(routeInfo().id);
+        await showSightings(routeInfo().id, generation, true, occurrence?.status === "active" && occurrence.visibility === "public");
         message(target.dataset.approved === "true" ? "Região autorizada no mapa." : "Região retirada do mapa.");
       } else if (action === "focus-map-point") {
         if (!mapController?.focus(target.dataset.id)) message("Este ponto não está visível com os filtros atuais.");
@@ -2256,7 +2258,10 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         void render();
       }
       else if (action === "status") {
-        await D.setOccurrenceStatus(target.dataset.id, target.dataset.status);
+        if (target.disabled) return;
+        target.disabled = true;
+        try { await D.setOccurrenceStatus(target.dataset.id, target.dataset.status); }
+        finally { if (target.isConnected) target.disabled = false; }
         message("Situação atualizada.");
         void render();
       }
