@@ -1,9 +1,12 @@
 // Explicit, browser-only preview for the modern UI. It never calls Supabase.
 if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LOCAL_PREVIEW === "true") && !window.BPSupabase?.configured) {
-  const KEY = "bp.modern-preview.v1";
-  const SESSION = "bp.modern-preview.session";
-  const SESSION_ID = "bp.modern-preview.account-id";
-  const RESET_ID = "bp.modern-preview.reset-account";
+  const assessmentMode = new URL(window.location?.href || "https://buscapet.test/").searchParams.get("avaliacao") === "1";
+  const namespace = assessmentMode ? "bp.modern-preview.evaluation" : "bp.modern-preview";
+  const KEY = namespace + ".v1";
+  const SESSION = namespace + ".session";
+  const SESSION_ID = namespace + ".account-id";
+  const RESET_ID = namespace + ".reset-account";
+  const PHOTO_DB = namespace + ".photos";
   const USER_ID = "00000000-0000-4000-8000-000000000001";
   const ADMIN_ID = "00000000-0000-4000-8000-000000000002";
   const DEMO_PASSWORD = "BuscaPet@2026";
@@ -17,7 +20,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     "example/bold.png": new URL("../assets/bold.png", import.meta.url).href,
     "example/gargamel.png": new URL("../assets/gargamel.png", import.meta.url).href,
   });
-  const sampleData = () => {
+  const baseSampleData = () => {
     const ago = (days) => new Date(Date.now() - days * 86400000).toISOString();
     const ids = {
       hex: "10000000-0000-4000-8000-000000000001",
@@ -109,6 +112,84 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       ],
     };
   };
+  function assessmentData(data) {
+    const id = n => "90000000-0000-4000-8000-" + String(n).padStart(12,"0");
+    const ago = days => new Date(Date.now()-days*86400000).toISOString();
+    const salt = "62757363617065742d6176616c2d7631";
+    const passwordHash = "3d35e609115e742f4231e9a4ea4d0bc8abd71d28e853dd5c64a311372d5105b2";
+    const account = (n,name,email,role="tutor",status="active") => ({id:id(n),name,email:email+"@buscapet.test",role,status,salt,passwordHash,recoverySalt:salt,recoveryHash:"0".repeat(64),created_at:ago(35-n%15),assessment_record:true});
+    data.accounts.push(account(1,"Camila Nunes","camila"),account(2,"Rafael Lima","rafael"),account(3,"Marina Costa","marina"),account(4,"Lucas Azevedo","lucas","tutor","suspended"),account(5,"Beatriz Alves","beatriz"));
+    const shops=[
+      ["Pata Aurora","veterinary","Campo Grande","Chácara Cachoeira","Clínica de pequenos animais, consultas preventivas e acompanhamento de vacinação.","approved"],
+      ["Casa das Patinhas","petshop","Campo Grande","Vila Planalto","Alimentos, acessórios, coleiras e produtos de higiene para animais.","approved"],
+      ["Estúdio Pelo & Cuidado","grooming","Campo Grande","Tiradentes","Banho, tosa higiênica e cuidados com a pelagem de cães e gatos.","approved"],
+      ["Quintal das Patas","boarding","Dourados","Centro","Hospedagem e atividades de socialização para cães.","approved"],
+      ["Trilha Canina","training","Campo Grande","Jardim dos Estados","Orientação para convivência, socialização e educação canina.","pending"],
+      ["Bem-Estar Pet Nascente","other","Três Lagoas","Centro","Serviços de apoio ao cuidado diário dos animais de companhia.","rejected"]
+    ];
+    shops.forEach(([name,category,city,region,description,status],i)=>{
+      const owner=account(11+i,"Responsável "+name,"empresa"+(i+1),"partner");
+      data.accounts.push(owner);
+      data.businesses.push({id:id(31+i),owner_id:owner.id,name,category,city,region,address:"Região de "+region,description,phone:"",website:"",status,created_at:ago(15-i),updated_at:ago(5),assessment_record:true,...(status==="rejected"?{review_reason:"Solicitada complementação dos dados comerciais."}:{})});
+      if(status!=="pending")data.adminHistory.push({id:id(81+i),kind:"business",target_id:id(31+i),decision:status==="approved"?"approve":"reject",reason:status==="approved"?"Informações comerciais revisadas para publicação.":"Solicitada complementação dos dados comerciais.",created_at:ago(5),actor_name:"Administrador BuscaPet"});
+    });
+    const animals=[
+      [41,1,"Luna","cat","small","female","Cinza e branca"],
+      [42,2,"Thor","dog","large","male","Preta e marrom"],
+      [43,3,"Mel","dog","medium","female","Caramelo"],
+      [44,5,"Nina","cat","small","female","Branca com manchas pretas"],
+      [45,0,"Pipoca","dog","small","male","Branca e bege"]
+    ];
+    animals.forEach(([n,owner,name,species,size,sex,coat])=>data.pets.push({id:id(n),owner_id:owner?id(owner):USER_ID,name,species,size,sex,breed:"Sem raça definida",coat_description:coat,distinctive_features:"Características registradas pelo responsável.",created_at:ago(30),updated_at:ago(4),assessment_record:true}));
+    const alerts=[
+      [51,1,41,"lost","active","Campo Grande","Tiradentes","Região do bairro Tiradentes","Luna saiu de casa e ainda não retornou. É pequena, cinza e branca.",-20.475,-54.56,3],
+      [52,2,42,"lost","located","Campo Grande","Vila Planalto","Região da Vila Planalto","Thor foi localizado e o responsável está organizando o reencontro.",-20.455,-54.645,8],
+      [53,3,43,"lost","closed","Dourados","Jardim América","Região do Jardim América","A busca por Mel foi encerrada pelo responsável.",-22.22,-54.82,12],
+      [54,5,44,"lost","active","Campo Grande","Universitário","Região do bairro Universitário","Nina desapareceu nas imediações do bairro. Tem pelagem branca e preta.",-20.505,-54.595,1],
+      [55,0,45,"lost","active","Campo Grande","Jardim dos Estados","Região do Jardim dos Estados","Pipoca desapareceu durante um passeio. É pequeno e dócil.",-20.455,-54.60,1],
+      [56,2,null,"found","active","Campo Grande","Tiradentes","Região do bairro Tiradentes","Gata pequena de pelagem cinza e branca encontrada em local seguro.",-20.475,-54.565,2],
+      [57,5,null,"found","active","Três Lagoas","Centro","Região central","Cão de porte médio encontrado. Está em segurança enquanto se procura a família.",-20.785,-51.71,3],
+      [58,1,null,"found","reunited","Dourados","Centro","Região central","Animal encontrado e entregue ao responsável após confirmação da identidade.",-22.225,-54.805,10],
+      [59,3,43,"lost","active","Dourados","Jardim América","Região do Jardim América","Publicação duplicada encaminhada à moderação para verificação.",-22.22,-54.82,4]
+    ];
+    alerts.forEach(([n,owner,pet,type,status,city,region,ref,description,latitude,longitude,days])=>{
+      const found=type==="found";
+      data.occurrences.push({id:id(n),owner_id:owner?id(owner):USER_ID,pet_id:pet?id(pet):null,type,status,visibility:n===59?"under_review":"public",city,region,public_reference:ref,description,last_seen_at:ago(days),created_at:ago(days),updated_at:ago(days),reward_cents:n===51?15000:0,contact_enabled:false,contact_whatsapp:null,assessment_record:true,...(found?{found_traits:{species:n===56?"cat":"dog",size:n===56?"small":"medium",sex:"unknown",breed:"Sem raça definida",coat_description:n===56?"Cinza e branca":"Caramelo"}}:{})});
+      data.occurrencePoints.push({occurrence_id:id(n),latitude,longitude,radius_m:900,public_description:ref});
+    });
+    const sightings=[
+      [61,51,2,"reviewed","Animal semelhante observado próximo à avenida.",-20.475,-54.555],
+      [62,51,3,"pending","Relato de uma gata semelhante perto do bairro.",-20.47,-54.56],
+      [63,54,1,"rejected","A fotografia descrita não corresponde às características do animal.",-20.50,-54.59],
+      [64,55,5,"pending","Cão pequeno visto nas proximidades de uma praça.",-20.45,-54.60]
+    ];
+    sightings.forEach(([n,occ,reporter,status,description,latitude,longitude])=>{
+      data.sightings.push({id:id(n),occurrence_id:id(occ),reporter_id:id(reporter),observed_at:ago(.5),area_description:"Região próxima ao anúncio",direction:"Não informada",description,status,created_at:ago(.5)});
+      data.sightingPoints.push({sighting_id:id(n),latitude,longitude,radius_m:900,public_description:"Região aproximada do relato",approved_by_tutor:status==="reviewed"});
+    });
+    const reports=[
+      [71,57,1,"other","Solicitada confirmação de informações do anúncio.","open"],
+      [72,54,2,"duplicate_occurrence","Possível duplicidade; conferir os registros relacionados.","in_review"],
+      [73,59,5,"duplicate_occurrence","Publicação repetida sobre o mesmo animal.","resolved"],
+      [74,51,3,"misuse_of_information","Solicitada revisão da descrição pública.","dismissed"]
+    ];
+    reports.forEach(([n,occ,reporter,category,description,report_status])=>{
+      data.reports.push({id:id(n),occurrence_id:id(occ),reporter_id:id(reporter),category,description,report_status,created_at:ago(2),assessment_record:true});
+      if(report_status!=="open")data.adminHistory.push({id:id(100+n),kind:"report",target_id:id(n),decision:report_status,reason:report_status==="resolved"?"Duplicidade confirmada; publicação ocultada.":report_status==="dismissed"?"Informações revisadas; denúncia não confirmada.":"Análise de informações iniciada.",created_at:ago(1),actor_name:"Administrador BuscaPet"});
+    });
+    data.adminHistory.push({id:id(98),kind:"user",target_id:id(4),decision:"suspended",reason:"Conta suspensa para revisão administrativa.",created_at:ago(2),actor_name:"Administrador BuscaPet"});
+    data.favorites.push({owner_id:USER_ID,occurrence_id:id(51)},{owner_id:USER_ID,occurrence_id:id(56)});
+    data.petCards.push({pet_id:id(45),owner_id:USER_ID,birth_date:"2023-04-12",weight_kg:"6.5",microchip:"",vaccines:"Vacinação anual registrada pelo responsável.",allergies:"Nenhuma relatada",medications:"",notes:"Carteirinha de acompanhamento do animal.",updated_at:ago(2)});
+    data.careEvents.push({id:id(91),owner_id:USER_ID,pet_id:id(45),title:"Consulta de acompanhamento",category:"vet",date:new Date(Date.now()+3*86400000).toISOString().slice(0,10),notes:"Levar a carteirinha.",completed_at:null,created_at:ago(1)});
+    // A base inicial legada também pertence exclusivamente ao cenário de avaliação.
+    for(const row of data.occurrences)row.assessment_record=true;
+    const legacyFound=data.occurrences.find(row=>row.id==="20000000-0000-4000-8000-000000000002");
+    if(legacyFound){legacyFound.pet_id=null;legacyFound.found_traits={species:"dog",size:"medium",sex:"unknown",breed:"Sem raça definida",coat_description:"Pelagem escura"};}
+    const legacyReport=data.reports.find(row=>row.id==="60000000-0000-4000-8000-000000000001");
+    if(legacyReport)legacyReport.reporter_id=id(1);
+    return data;
+  }
+  const sampleData = () => assessmentMode ? assessmentData(baseSampleData()) : baseSampleData();
   const originalDemoDescriptions = new Map([
     ["20000000-0000-4000-8000-000000000001", [
       "Hex desapareceu na região do parque. É dócil e pode estar assustado. Alerta fictício para apresentação.",
@@ -414,7 +495,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     return copy(row);
   };
   const photoDb = () => new Promise((resolve, reject) => {
-    const request = indexedDB.open("bp.modern-preview.photos", 1);
+    const request = indexedDB.open(PHOTO_DB, 1);
     request.onupgradeneeded = () => request.result.createObjectStore("photos");
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(Error("Fotografias locais indisponíveis neste navegador."));
@@ -576,8 +657,8 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       const active = new Set(data.accounts.filter((account) => account.status === "active").map((account) => account.id));
       return copy(data.businesses
         .filter((item) => item.status === "approved" && active.has(item.owner_id))
-        .map(({ id, name, category, city, region, address, phone, website, description }) =>
-          ({ id, name, category, city, region, address, phone, website, description })));
+        .map(({ id, name, category, city, region, address, phone, website, description, assessment_record }) =>
+          ({ id, name, category, city, region, address, phone, website, description, ...(assessment_record ? {assessment_record:true} : {}) })));
     },
     async listPublicOccurrences() { return copy(read().occurrences.filter((row) => row.visibility === "public").sort((a, b) => b.created_at.localeCompare(a.created_at))); },
 
@@ -1002,7 +1083,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
   }
   window.BPAuth = auth;
   window.BPRemoteStore = Object.freeze(store);
-  window.BPLocalPreview = Object.freeze({ active: true, retryPhotoCleanup, enter(role = "tutor") {
+  window.BPLocalPreview = Object.freeze({ active: true, assessmentMode, retryPhotoCleanup, enter(role = "tutor") {
     if (!["tutor", "admin"].includes(role)) throw Error("Perfil inválido.");
     if (role === "tutor" && read().tutorStatus !== "active") throw Error("Esta conta de tutor está desativada.");
     sessionStorage.setItem(SESSION, role);
@@ -1010,7 +1091,7 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     notify("presentation-account");
   }, async clear() {
     await new Promise((resolve, reject) => {
-      const request = indexedDB.deleteDatabase("bp.modern-preview.photos");
+      const request = indexedDB.deleteDatabase(PHOTO_DB);
       request.onsuccess = resolve;
       request.onerror = () => reject(Error("Não foi possível remover as fotos cadastradas."));
       request.onblocked = () => reject(Error("Feche outras abas do BuscaPet e tente limpar novamente."));
