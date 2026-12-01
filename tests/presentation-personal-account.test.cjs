@@ -68,12 +68,12 @@ test("exclusão confirmada remove dados dependentes e mantém outra conta",async
   const pet=await D.createPet({name:"Rex",species:"dog"});
   await D.savePetCard(pet.id,{microchip:"QA"});
   await D.createCareEvent({pet_id:pet.id,title:"Consulta",date:"2027-01-01",category:"vet"});
-  const occ=await D.createOccurrence({pet_id:pet.id,type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",description:"Alerta de teste"});
+  const occ=await D.createOccurrence({pet_id:pet.id,type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",last_seen_at:new Date().toISOString(),description:"Alerta de teste"});
   await D.saveOccurrencePublicLocation(occ.id,{latitude:-20.4,longitude:-54.6});
   await D.setFavorite(seed,true);
   await A.signOut();await login(A,"b@exemplo.test");
   const otherPet=await D.createPet({name:"Luna",species:"cat"});
-  const sighting=await D.createSighting({occurrence_id:occ.id,description:"Vi um animal semelhante"});
+  const sighting=await D.createSighting({occurrence_id:occ.id,observed_at:new Date().toISOString(),area_description:"Centro",description:"Vi um animal semelhante"});
   await D.saveSightingPublicLocation(sighting.id,{latitude:-20.4,longitude:-54.6});
   await D.reportOccurrence(occ.id,"other","Verificar informação do alerta.");
   await D.setFavorite(occ.id,true);
@@ -112,9 +112,9 @@ test("regras de busca: estados, avistamentos, privacidade e vínculos",async()=>
   const {A,D}=await boot();
   await A.signIn("tutor@buscapet.test","BuscaPet@2026");
   const pet=await D.createPet({name:"Animal Regras",species:"dog"});
-  const input={pet_id:pet.id,type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",description:"Animal desaparecido em busca ativa"};
+  const input={pet_id:pet.id,type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",last_seen_at:new Date().toISOString(),description:"Animal desaparecido em busca ativa"};
   const alert=await D.createOccurrence(input);
-  const sight=await D.createSighting({occurrence_id:alert.id,description:"Relato de avistamento válido"});
+  const sight=await D.createSighting({occurrence_id:alert.id,observed_at:new Date().toISOString(),area_description:"Centro",description:"Relato de avistamento válido"});
   await D.saveSightingPublicLocation(sight.id,{latitude:-20.4,longitude:-54.6});
   for(const status of ["located","reunited","closed"]){
     await D.setOccurrenceStatus(alert.id,status);
@@ -156,7 +156,7 @@ test("regras de busca: estados, avistamentos, privacidade e vínculos",async()=>
 
 test("animal encontrado exige contato autorizado e não aceita avistamento ou recompensa",async()=>{
  const {A,D}=await boot();await A.signIn("tutor@buscapet.test","BuscaPet@2026");
- const input={type:"found",visibility:"public",city:"Campo Grande",region:"Centro",description:"Animal encontrado aguardando tutor"};
+ const input={type:"found",visibility:"public",city:"Campo Grande",region:"Centro",last_seen_at:new Date().toISOString(),description:"Animal encontrado aguardando tutor"};
  await assert.rejects(D.createOccurrence(input),/WhatsApp/);
  const row=await D.createOccurrence({...input,contact_enabled:true,contact_whatsapp:"5567999990000",reward_cents:1000});
  assert.equal(row.reward_cents,0);
@@ -164,4 +164,31 @@ test("animal encontrado exige contato autorizado e não aceita avistamento ou re
  await assert.rejects(D.updateOccurrence(row.id,{contact_enabled:false}),/WhatsApp/);
  await D.saveOccurrencePublicLocation(row.id,{latitude:-20.4,longitude:-54.6});
  assert.equal((await D.listPublicMapPoints({occurrenceId:row.id}))[0].title,"Região onde foi encontrado");
+});
+
+test("validação de dados, campos obrigatórios, região atômica e filtro geográfico",async()=>{
+ const {A,D,read}=await boot();await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ const input={type:"lost",visibility:"public",city:"Campo Grande",region:"Centro",last_seen_at:new Date().toISOString(),description:"Animal desaparecido próximo ao parque."};
+ const baseline=read().occurrences.length;
+ for(const patch of [{city:"  "},{region:""},{description:"curta"},{last_seen_at:""},{last_seen_at:"2099-01-01"},{reward_cents:-1},{contact_enabled:true,contact_whatsapp:"123"}]){
+   await assert.rejects(D.createOccurrence({...input,...patch}));
+ }
+ assert.equal(read().occurrences.length,baseline);
+ const alert=await D.createOccurrence(input);
+ await assert.rejects(D.updateOccurrence(alert.id,{city:""}),/cidade/);
+ assert.equal((await D.getOccurrence(alert.id)).city,"Campo Grande");
+ const sight={occurrence_id:alert.id,observed_at:new Date().toISOString(),area_description:"Centro",description:"Animal semelhante perto da praça."};
+ const before=read().sightings.length;
+ for(const patch of [{observed_at:""},{area_description:""},{description:"x"}]) await assert.rejects(D.createSighting({...sight,...patch}));
+ await assert.rejects(D.createSighting(sight,{latitude:100,longitude:0,consent:true}),/Região inválida/);
+ await assert.rejects(D.createSighting(sight,{latitude:-20.47,longitude:-54.62,consent:false}),/Autorize/);
+ assert.equal(read().sightings.length,before);
+ const report=await D.createSighting(sight,{latitude:-20.47,longitude:-54.62,description:"Centro",consent:true});
+ assert.equal(read().sightingPoints.find(p=>p.sighting_id===report.id).approved_by_tutor,false);
+ assert.equal((await D.listPublicMapPoints({occurrenceId:alert.id})).length,0);
+ await D.approveSightingRegion(report.id);
+ assert.equal((await D.listPublicMapPoints({occurrenceId:alert.id,center:{latitude:-20.47,longitude:-54.62,radius_m:1000}})).length,1);
+ assert.equal((await D.listPublicMapPoints({occurrenceId:alert.id,center:{latitude:0,longitude:0,radius_m:1000}})).length,0);
+ await D.saveOccurrencePublicLocation(alert.id,{latitude:-20.47,longitude:-54.62});
+ assert.equal((await D.listPublicMapPoints({occurrenceId:alert.id,limit:1})).length,1);
 });
