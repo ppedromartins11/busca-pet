@@ -714,6 +714,25 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
       validateFoundContact({...row,status});
       row.status=status; row.updated_at=new Date().toISOString(); write(data); return true;
     },
+    async deleteOccurrence(id) {
+      const data=read(), occurrence=found(mine(data.occurrences,id),"Alerta");
+      if(occurrence.visibility==="under_review" || data.reports.some(report=>report.occurrence_id===id && ["open","in_review"].includes(report.report_status))) throw Error("Este alerta está em análise de moderação. Aguarde a conclusão antes de excluí-lo.");
+      const sightings=new Set(data.sightings.filter(row=>row.occurrence_id===id).map(row=>row.id));
+      const paths=data.occurrencePhotos.filter(row=>row.occurrence_id===id).map(row=>row.storage_path);
+      data.occurrences=data.occurrences.filter(row=>row.id!==id);
+      data.occurrencePhotos=data.occurrencePhotos.filter(row=>row.occurrence_id!==id);
+      data.occurrencePoints=data.occurrencePoints.filter(row=>row.occurrence_id!==id);
+      data.sightings=data.sightings.filter(row=>row.occurrence_id!==id);
+      data.sightingPoints=data.sightingPoints.filter(row=>!sightings.has(row.sighting_id));
+      data.favorites=data.favorites.filter(row=>row.occurrence_id!==id);
+      const retained=new Set([...data.petPhotos,...data.occurrencePhotos].map(row=>row.storage_path));
+      data.pendingPhotoCleanup=[...new Set([...data.pendingPhotoCleanup,...paths.filter(path=>!retained.has(path) && path.startsWith("local/"))])];
+      // Denúncias concluídas e decisões administrativas permanecem como histórico.
+      write(data);
+      window.BPDrafts?.clear(occurrence.owner_id,"occurrence-"+occurrence.type,id);
+      if(paths.some(path=>path.startsWith("local/") && !retained.has(path))) await retryPhotoCleanup();
+      return true;
+    },
     async getOccurrencePublicLocation(id) {
       const data = read(), occurrence = data.occurrences.find((row) => row.id === id);
       if (!occurrence || (occurrence.visibility !== "public" && occurrence.owner_id !== (currentRole() ? currentId() : null)))
@@ -890,7 +909,8 @@ if ((import.meta.env.MODE === "presentation" || import.meta.env.VITE_BUSCAPET_LO
     async reportOccurrence(id, category, description) {
       requireSession();
       const data = read();
-      found(data.occurrences.find((row) => row.id === id && row.visibility === "public" && row.status === "active"), "Alerta");
+      const occurrence=found(data.occurrences.find((row) => row.id === id && row.visibility === "public" && row.status === "active"), "Alerta");
+      if (occurrence.owner_id === requireSession()) throw Error("Você não pode denunciar seu próprio alerta. Use as opções de gerenciamento.");
       if (!["false_misleading", "suspected_fraud", "inappropriate_content", "duplicate_occurrence", "misuse_of_information", "other"].includes(category)
         || typeof description !== "string" || description.trim().length < 10 || description.trim().length > 1000)
         throw Error("Informe um motivo válido e uma descrição entre 10 e 1.000 caracteres.");
