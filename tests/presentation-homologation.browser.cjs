@@ -383,19 +383,42 @@ async function assertNavigation(page, width, admin = false) {
       page.on("pageerror",error=>errors.push(error.message));
       const visitEvaluation=route=>base+"/?avaliacao=1#"+route;
       await page.goto(visitEvaluation("home"));
-      await page.getByText("Base de avaliação acadêmica",{exact:true}).waitFor();
+      await page.locator(".academic-credit").waitFor();
+      assert.equal(await page.getByText("Base de avaliação acadêmica",{exact:true}).count(),0);
+      const catalog = await page.evaluate(async()=>window.BPRemoteStore.listPublicOccurrences());
+      assert.equal(catalog.length,11);
+      for(const row of catalog) {
+        await page.goto(visitEvaluation("pet/"+row.id));
+        await page.locator("#real-photo-gallery img").first().waitFor();
+        await page.waitForFunction(()=>{const img=document.querySelector("#real-photo-gallery img");return img?.complete&&img.naturalWidth>0;});
+        assert.equal(await page.getByText("Base de avaliação acadêmica",{exact:true}).count(),0);
+        if(row.status==="active"){
+          await page.goto(visitEvaluation("cartaz/"+row.id));
+          await page.locator("#bp-poster-canvas").waitFor();
+          await page.waitForFunction(()=>{const c=document.querySelector("#bp-poster-canvas");if(!c)return false; const x=c.getContext("2d").getImageData(540,480,1,1).data;return x[0]!==238||x[1]!==231||x[2]!==245;});
+          await page.goto(visitEvaluation("semelhantes/"+row.id));
+          await page.locator("#real-screen h1").waitFor();
+          await page.waitForFunction(()=>!/^Carregando$/.test(document.querySelector("#real-screen h1")?.textContent||""));
+        }
+      }
+      console.log("Todas as 11 ocorrências públicas: fotos decodificadas e cartazes ativos verificados.");
+      await page.goto(visitEvaluation("mapa"));
+      await page.locator("#real-screen h1").waitFor();
       await page.goto(visitEvaluation("services"));
       await page.getByRole("heading",{name:"Pata Aurora",exact:true}).waitFor();
       assert.equal(await page.locator("[data-registered-business]").count(),4);
       const first=page.locator("[data-registered-business]").filter({hasText:"Pata Aurora"});
       assert.equal(await first.locator('a[href^="tel:"],a[href^="https://wa.me/"]').count(),0);
       await first.getByRole("link",{name:"Ver perfil"}).click();
-      await page.getByText("Endereço aproximado para avaliação; contato externo indisponível.",{exact:true}).waitFor();
+      await page.getByText("Localização aproximada. Contato não informado.",{exact:true}).waitFor();
       await page.goto(visitEvaluation("login"));
       await page.locator('#real-login [name="email"]').fill("admin@buscapet.test");
       await page.locator('#real-login [name="password"]').fill("BuscaPet@2026");
       await page.locator('#real-login button[type="submit"]').click();
       await page.getByRole("heading",{name:"Administração",exact:true}).waitFor();
+      await page.goto(visitEvaluation("admin/ocorrencias/90000000-0000-4000-8000-000000000059"));
+      await page.locator("#real-photo-gallery img").first().waitFor();
+      await page.waitForFunction(()=>document.querySelector("#real-photo-gallery img")?.naturalWidth>0);
       await page.goto(visitEvaluation("admin/empresas"));
       await page.getByText("Trilha Canina",{exact:true}).waitFor();
       await page.goto(visitEvaluation("admin/usuarios/90000000-0000-4000-8000-000000000001"));
@@ -408,7 +431,7 @@ async function assertNavigation(page, width, admin = false) {
       await page.reload();
       assert.equal(await page.locator(".local-admin-item").count(),5);
       await page.goto(visit("home"));
-      assert.equal(await page.getByText("Base de avaliação acadêmica",{exact:true}).count(),0);
+      assert.equal(await page.locator(".academic-credit").count(),0);
       assert.equal(await page.evaluate(()=>window.BPAuth.getCurrentUser()),null);
       assert.deepEqual(errors,[]);
       console.log("Academic evaluation dataset: seeded records, companies, ownership, moderation and isolated session passed.");
