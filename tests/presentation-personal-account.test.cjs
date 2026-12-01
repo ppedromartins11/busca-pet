@@ -209,3 +209,23 @@ test("cadastro de animais recusa campos inválidos e alteração de propriedade"
  assert.equal((await D.getPet(pet.id)).owner_id,pet.owner_id);
  assert.equal((await D.getPet(pet.id)).name,"Animal validado");
 });
+
+
+test("encontro independente: características persistidas sem cadastrar um animal",async()=>{
+ const {A,D,read}=await boot();await A.signIn("tutor@buscapet.test","BuscaPet@2026");
+ const petsBefore=read().pets.length;
+ const base={type:"found",visibility:"public",city:"Campo Grande",region:"Centro",last_seen_at:new Date().toISOString(),description:"Animal encontrado em segurança.",contact_enabled:true,contact_whatsapp:"5567999990000"};
+ const row=await D.createOccurrence({...base,found_traits:{species:"cat",size:"small",sex:"unknown",coat_description:"Cinza"}});
+ assert.equal(row.pet_id,null);
+ assert.equal(row.found_traits.species,"cat");
+ assert.equal(read().pets.length,petsBefore);
+ await assert.rejects(D.updateOccurrence(row.id,{found_traits:{species:"invalid"}}),/Características/);
+ const edited=await D.updateOccurrence(row.id,{found_traits:{...row.found_traits,coat_description:"Cinza e branco"}});
+ assert.equal(edited.found_traits.coat_description,"Cinza e branco");
+ assert.equal((await D.getPublicPosterData(row.id)).species,"cat");
+ assert.equal(read().pets.length,petsBefore);
+ const {compareAlerts}=await import("../src/pet-matching.js");
+ const lost={...base,id:"lost",type:"lost",status:"active",pet_id:"cat-pet"};
+ assert.ok(compareAlerts(lost,{...row,id:"found"},new Map([["cat-pet",{species:"cat",size:"small"}]])));
+ assert.equal(compareAlerts(lost,{...row,id:"found",found_traits:{species:"dog"}},new Map([["cat-pet",{species:"cat"}]])),null);
+});
