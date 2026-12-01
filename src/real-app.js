@@ -1673,12 +1673,14 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     }
   }
   async function busy(form, task) {
+    if (form.hasAttribute("aria-busy")) return;
+    const submittedHash = currentHash();
     const button = form.querySelector('button[type="submit"]');
     const label = button?.textContent;
     if (button) { button.disabled = true; button.textContent = "Aguarde…"; }
     form.setAttribute("aria-busy", "true");
     form.querySelector(".form-error").textContent = "";
-    try { await task(); completedForms.add(form); if (currentHash() === renderedHash) routeDrafts.delete(renderedHash); }
+    try { await task(); completedForms.add(form); routeDrafts.delete(submittedHash); }
     catch (error) { form.querySelector(".form-error").textContent = fail(error); }
     finally { if (button) { button.disabled = false; button.textContent = label; } form.removeAttribute("aria-busy"); }
   }
@@ -1921,6 +1923,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         if (existing + selected.length > 5) throw Error("Cada animal pode ter até cinco fotografias.");
         const prepared = [];
         for (const file of selected) prepared.push(await preparePhoto(file));
+        if (!form.isConnected) throw Error("O formulário foi fechado antes de salvar.");
         const row = form.dataset.id ? await D.updatePet(form.dataset.id, data) : await D.createPet(data);
         let uploadFailure = "";
         for (const file of prepared) {
@@ -1929,6 +1932,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         }
         clearFormDraft(form);
         message(uploadFailure ? `Animal salvo, mas uma foto não foi enviada: ${uploadFailure}` : "Animal salvo.");
+        if (!form.isConnected) return;
         const origin = history.state?.bpBack;
         if (!form.dataset.id && /^#(?:publicar\/(?:lost|found)|agenda(?:\/[a-z0-9-]+)?)$/.test(origin || "")) {
           returningPet = {hash:origin, id:row.id};
@@ -1951,21 +1955,26 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         if (!form.dataset.id) { data.type = formValue(form, "type"); data.visibility = formValue(form, "visibility"); }
         if (localPreview && !form.dataset.id && formValue(form,"type") === "found" && formValue(form,"visibility") === "public" && !data.contact_enabled) throw Error("Autorize o contato por WhatsApp para publicar um animal encontrado.");
         const selected = form.elements.photo.files?.[0];
+        const point = selectedPoint ? {...selectedPoint} : null;
+        const removePoint = removeExistingPoint;
+        const locationDescription = formValue(form, "location_description");
+        const consent = form.elements.location_consent?.checked;
+        const reusePhotos = form.elements.reuse_pet_photos?.checked;
         const file = selected ? await preparePhoto(selected) : null;
-        const point = selectedPoint;
-        if (point && !form.elements.location_consent?.checked)
+        if (!form.isConnected) throw Error("O formulário foi fechado antes de salvar.");
+        if (point && !consent)
           throw Error("Confirme a divulgação da região aproximada ou remova o marcador.");
         const row = form.dataset.id ? await D.updateOccurrence(form.dataset.id, data) : await D.createOccurrence(data);
         if (point) {
           try { await D.saveOccurrencePublicLocation(row.id, {
-            ...point, description: formValue(form, "location_description"), consent: true,
+            ...point, description: locationDescription, consent: true,
           }); }
           catch (error) { notice = `Alerta salvo, mas a região não foi publicada: ${fail(error)}`; }
-        } else if (form.dataset.id && removeExistingPoint) {
+        } else if (form.dataset.id && removePoint) {
           try { await D.deleteOccurrencePublicLocation(row.id); }
           catch (error) { notice = `Alerta salvo, mas a região não foi removida: ${fail(error)}`; }
         }
-        if (form.elements.reuse_pet_photos?.checked && data.pet_id) {
+        if (reusePhotos && data.pet_id) {
           try { await D.reusePetPhotosForOccurrence(data.pet_id, row.id); }
           catch (error) { notice = `Alerta salvo, mas as fotos do animal não foram reutilizadas: ${fail(error)}`; }
         }
@@ -1976,7 +1985,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         clearFormDraft(form);
         message(notice || "Alerta salvo.");
         notice = "";
-        navigate(url("pet", row.id));
+        if (form.isConnected) navigate(url("pet", row.id));
       } else if (form.id === "real-sighting-form") {
         const observed = new Date(formValue(form, "observed_at"));
         if (!Number.isFinite(observed.getTime()) || observed.getTime() > Date.now() + 60_000)
@@ -1984,10 +1993,12 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         const point = selectedPoint;
         if (point && !form.elements.location_consent?.checked)
           throw Error("Confirme a divulgação futura da região aproximada ou remova o marcador.");
-        const sighting = await D.createSighting({ occurrence_id: form.dataset.id,
+        const input = { occurrence_id: form.dataset.id,
           observed_at: observed.toISOString(), area_description: formValue(form, "area_description"),
-          direction: formValue(form, "direction"), description: formValue(form, "description") });
-        if (point) {
+          direction: formValue(form, "direction"), description: formValue(form, "description") };
+        const region = point ? {...point, description:formValue(form,"location_description") || input.area_description,consent:true} : null;
+        const sighting = localPreview ? await D.createSighting(input, region) : await D.createSighting(input);
+        if (point && !localPreview) {
           try { await D.saveSightingPublicLocation(sighting.id, {
             ...point, description: formValue(form, "location_description") || formValue(form, "area_description"), consent: true,
           }); }
@@ -1998,6 +2009,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
           ? "Avistamento registrado. A região só aparecerá após revisão e autorização."
           : "Avistamento registrado para o responsável. A região só aparecerá após revisão e autorização."));
         notice = "";
+        if (!form.isConnected) return;
         navigate(url("pet", form.dataset.id));
         requestAnimationFrame(() => { const destination = url("pet", form.dataset.id); if (currentHash() === destination) document.querySelector("#real-sightings")?.scrollIntoView({block:"start"}); });
       }
@@ -2019,6 +2031,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     dialog.querySelector(suspending ? "textarea" : "button[type=submit]")?.focus();
   }
   async function onClick(event) {
+    if (event.target.closest("a[href^=\"#\"]") && document.querySelector("#real-screen form[aria-busy=true]")) { event.preventDefault(); message("Aguarde a conclusão do salvamento antes de sair."); return; }
     if (handleDesktopMenuClick(event)) return;
     const link = event.target.closest("a[href^=\"#\"]");
     if (link && !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !link.target) {
