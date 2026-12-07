@@ -49,14 +49,33 @@ jobs:
         run: |
           docker info
           npm exec -- supabase --version
+      - name: Gerar migration candidata com a CLI
+        run: |
+          set -euo pipefail
+          npm exec -- supabase migration new --help
+          npm exec -- supabase migration new v2_tutor_domain
+          shopt -s nullglob
+          files=(supabase/migrations/*_v2_tutor_domain.sql)
+          test "${#files[@]}" -eq 1
+          cp supabase/drafts/v2_tutor_domain.sql "${files[0]}"
+          cp supabase/drafts/v2_tutor_domain.test.sql supabase/tests/v2_tutor_domain.test.sql
       - name: Iniciar ambiente isolado
         run: npm exec -- supabase start
       - name: Reaplicar migrations sem seed
         run: npm exec -- supabase db reset --local --no-seed
       - name: Executar testes SQL
         run: npm exec -- supabase test db --local
-      - name: Verificar funções SQL
-        run: npm exec -- supabase db lint --local --level error --fail-on error
+      - name: Verificar funções SQL da aplicação (sem funções internas PostGIS)
+        run: |
+          npm exec -- supabase db lint --help
+          npm exec -- supabase db lint --local --schema public,buscapet_private --level error --fail-on error
+      - name: Guardar migration candidata validada
+        uses: actions/upload-artifact@v4
+        with:
+          name: v2-tutor-domain-migration
+          path: supabase/migrations/*_v2_tutor_domain.sql
+          if-no-files-found: error
+          retention-days: 7
       - name: Encerrar ambiente
         if: always()
         run: npm exec -- supabase stop
