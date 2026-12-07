@@ -20,7 +20,9 @@
     "test:browser:modern-preview": "node tests/modern-preview.browser.cjs && node tests/modern-preview-journey.browser.cjs && node tests/modern-preview-admin.browser.cjs",
     "build": "vite build",
     "build:presentation": "vite build --mode presentation",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "check:connected-env": "node scripts/check-connected-env.mjs",
+    "build:connected": "npm run check:connected-env && vite build --mode connected"
   },
   "engines": {
     "node": ">=22"
