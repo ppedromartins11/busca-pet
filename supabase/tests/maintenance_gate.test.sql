@@ -1,11 +1,33 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(47);
+-- Explicit inventory: baseline tables are mandatory; staged V2 tables are
+-- included when present and their existence is independently tested by the V2 suite.
+create temporary table expected_maintenance_targets(name text primary key);
+insert into expected_maintenance_targets(name) values
+  ('public.profiles'), ('public.user_roles'), ('public.partner_profiles'),
+  ('public.pets'), ('public.occurrences'), ('public.occurrence_participants'),
+  ('public.sightings'), ('public.occurrence_photos'), ('public.pet_photos'),
+  ('public.occurrence_public_locations'), ('public.sighting_public_locations'),
+  ('public.partner_public_locations'), ('buscapet_private.sighting_locations'),
+  ('buscapet_private.guest_sighting_limits'), ('buscapet_private.guest_sighting_nonces'),
+  ('buscapet_private.admin_audit'), ('buscapet_private.occurrence_reports'),
+  ('buscapet_private.occurrence_report_history');
+insert into expected_maintenance_targets(name)
+select name from (values
+  ('public.pet_cards'), ('public.care_events'), ('public.favorites'),
+  ('public.occurrence_animal_details'), ('buscapet_private.occurrence_contacts')
+) as candidates(name) where to_regclass(name) is not null;
+select plan(29 + (select count(*)::integer from expected_maintenance_targets));
 
-select is((select count(*)::integer from pg_catalog.pg_trigger
-  where tgname = 'buscapet_maintenance_write' and not tgisinternal), 18,
-  'all 18 application tables have statement write gates');
+select is(
+  (select array_agg(n.nspname || '.' || c.relname order by n.nspname || '.' || c.relname)
+   from pg_catalog.pg_trigger t
+   join pg_catalog.pg_class c on c.oid=t.tgrelid
+   join pg_catalog.pg_namespace n on n.oid=c.relnamespace
+   where t.tgname='buscapet_maintenance_write' and not t.tgisinternal),
+  (select array_agg(name order by name) from expected_maintenance_targets),
+  'all expected application tables have statement write gates');
 select is((select count(*)::integer from pg_catalog.pg_policies
   where schemaname = 'storage' and tablename = 'objects'
     and policyname like 'buscapet maintenance%' and permissive = 'RESTRICTIVE'),
