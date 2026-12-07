@@ -59,6 +59,11 @@ jobs:
           test "${#files[@]}" -eq 1
           cp supabase/drafts/v2_tutor_domain.sql "${files[0]}"
           cp supabase/drafts/v2_tutor_domain.test.sql supabase/tests/v2_tutor_domain.test.sql
+          npm exec -- supabase migration new v2_occurrence_domain
+          occurrences=(supabase/migrations/*_v2_occurrence_domain.sql)
+          test "${#occurrences[@]}" -eq 1
+          cp supabase/drafts/v2_occurrence_domain.sql "${occurrences[0]}"
+          cp supabase/drafts/v2_occurrence_domain.test.sql supabase/tests/v2_occurrence_domain.test.sql
       - name: Iniciar ambiente isolado
         run: npm exec -- supabase start
       - name: Reaplicar migrations sem seed
@@ -72,8 +77,10 @@ jobs:
       - name: Guardar migration candidata validada
         uses: actions/upload-artifact@v4
         with:
-          name: v2-tutor-domain-migration
-          path: supabase/migrations/*_v2_tutor_domain.sql
+          name: v2-domain-migrations
+          path: |
+            supabase/migrations/*_v2_tutor_domain.sql
+            supabase/migrations/*_v2_occurrence_domain.sql
           if-no-files-found: error
           retention-days: 7
       - name: Encerrar ambiente
