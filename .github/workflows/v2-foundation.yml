@@ -1,0 +1,62 @@
+name: BuscaPet V2 - Fundação
+
+on:
+  push:
+    branches: [desenvolvimento-v2]
+  pull_request:
+    branches: [desenvolvimento-v2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-foundation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Sintaxe, testes e builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build:presentation
+      - name: Build conectado com configuração fictícia (somente compilação)
+        env:
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_example_test_only_1234
+        run: npm run build:connected
+  database:
+    name: PostgreSQL descartável - migrations, pgTAP e lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Conferir Docker e CLI local
+        run: |
+          docker info
+          npm exec -- supabase --version
+      - name: Iniciar ambiente isolado
+        run: npm exec -- supabase start
+      - name: Reaplicar migrations sem seed
+        run: npm exec -- supabase db reset --local --no-seed
+      - name: Executar testes SQL
+        run: npm exec -- supabase test db --local
+      - name: Verificar funções SQL
+        run: npm exec -- supabase db lint --local --level error --fail-on error
+      - name: Encerrar ambiente
+        if: always()
+        run: npm exec -- supabase stop
