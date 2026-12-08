@@ -51,7 +51,14 @@ async function followEmail(type, client, expectedRedirect) {
   assert.equal(callback.pathname,new URL(expectedRedirect).pathname,"callback path");
   assert.equal(callback.search,new URL(expectedRedirect).search,"callback query");
   const tokens = new URLSearchParams(callback.hash.slice(1));
-  assert.ok(tokens.get("access_token") && tokens.get("refresh_token"),"verification must issue a session");
+  const callbackError = tokens.get("error_code") || callback.searchParams.get("error_code") || tokens.get("error") || callback.searchParams.get("error");
+  // Never print the callback URL, token values, or error descriptions.
+  const safeCode = /^[a-zA-Z0-9_-]{1,80}$/.test(callbackError || "") ? callbackError : "none";
+  assert.ok(!callbackError, "verification returned Auth error: " + safeCode);
+  assert.ok(tokens.get("access_token") && tokens.get("refresh_token"),
+    "verification must issue a session (" + type + "; access token present=" + Boolean(tokens.get("access_token")) +
+    "; refresh token present=" + Boolean(tokens.get("refresh_token")) + "; authorization code present=" +
+    Boolean(callback.searchParams.get("code")) + ")");
   const session = success(await client.auth.setSession({access_token:tokens.get("access_token"),refresh_token:tokens.get("refresh_token")}),"accept verified session");
   assert.equal(session.user.id,id,"verified identity");
 }
@@ -59,12 +66,12 @@ async function main() {
   try {
     const weak = await client.auth.signUp({email,password:"Ab1!xyz"});
     assert.ok(weak.error,"server must reject a seven-character password");
-    const signup = success(await client.auth.signUp({email,password,options:{emailRedirectTo:redirectBase+"#login",data:{full_name:"Pessoa Teste",role:"administrador",active_role:"administrador"}}}),"signup");
+    const signup = success(await client.auth.signUp({email,password,options:{emailRedirectTo:redirectBase+"?auth=confirm",data:{full_name:"Pessoa Teste",role:"administrador",active_role:"administrador"}}}),"signup");
     id = signup.user.id;
     assert.equal(signup.session,null,"unconfirmed signup must not establish a session");
     const unconfirmed = await client.auth.signInWithPassword({email,password});
     assert.equal(unconfirmed.error?.code,"email_not_confirmed","unconfirmed login denied");
-    await followEmail("signup",client,redirectBase+"#login");
+    await followEmail("signup",client,redirectBase+"?auth=confirm");
     const verifiedUser = success(await client.auth.getUser(),"confirmed identity");
     assert.ok(verifiedUser.user.email_confirmed_at,"email must be confirmed");
     const profile = success(await client.from("profiles").select("id,full_name,active_role").eq("id",id).single(),"own profile");
