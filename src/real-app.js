@@ -12,6 +12,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   const A = window.BPAuth;
   const D = window.BPRemoteStore;
   const localPreview = Boolean(window.BPLocalPreview?.active);
+  const tutorCare = typeof D.getPetCard === "function" && typeof D.listCareEvents === "function";
   const assessmentMode = Boolean(window.BPLocalPreview?.assessmentMode);
   const returnKey = assessmentMode ? "bp.real.evaluation.returnTo" : "bp.real.returnTo";
   const Drafts = window.BPDrafts;
@@ -828,7 +829,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   async function pets(ticket) {
     const rows = await D.listOwnPets();
     if (ticket !== generation) return;
-    setPage(shell("Meus animais", "Cadastre e atualize os animais sob sua responsabilidade.", `<div class="actions"><a class="btn primary" href="#novo-animal">Cadastrar animal</a><a class="btn secondary" href="#agenda">Agenda de cuidados</a></div>${rows.length ? `<div class="alert-grid">${rows.map((row) => `<article class="pet"><div class="pet-body"><span class="tag">${species[row.species]}</span><h3>${esc(row.name)}</h3><p>${esc(row.breed || "Raça não informada")}</p><div class="actions"><a class="btn secondary small" href="${url("animal", row.id)}">Ver detalhes</a><a class="btn secondary small" href="${url("editar-animal", row.id)}">Editar</a>${localPreview ? `<a class="btn secondary small" href="${url("carteirinha", row.id)}">Carteirinha</a>` : ""}</div></div></article>`).join("")}</div>` : empty("Nenhum animal cadastrado", "Comece pelo cadastro de um animal.")}`), "Meus animais");
+    setPage(shell("Meus animais", "Cadastre e atualize os animais sob sua responsabilidade.", `<div class="actions"><a class="btn primary" href="#novo-animal">Cadastrar animal</a><a class="btn secondary" href="#agenda">Agenda de cuidados</a></div>${rows.length ? `<div class="alert-grid">${rows.map((row) => `<article class="pet"><div class="pet-body"><span class="tag">${species[row.species]}</span><h3>${esc(row.name)}</h3><p>${esc(row.breed || "Raça não informada")}</p><div class="actions"><a class="btn secondary small" href="${url("animal", row.id)}">Ver detalhes</a><a class="btn secondary small" href="${url("editar-animal", row.id)}">Editar</a>${tutorCare ? `<a class="btn secondary small" href="${url("carteirinha", row.id)}">Carteirinha</a>` : ""}</div></div></article>`).join("")}</div>` : empty("Nenhum animal cadastrado", "Comece pelo cadastro de um animal.")}`), "Meus animais");
   }
   async function showPetPhotos(petId, ticket, targetId) {
     const target = document.querySelector(`#${targetId}`);
@@ -860,7 +861,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     const row = await D.getPet(id);
     if (ticket !== generation) return;
     if (!row) return unavailable("Animal indisponível");
-    setPage(shell(row.name, "Cadastro privado do animal.", `<div class="photo-gallery" id="pet-photo-gallery" data-count="0" aria-live="polite"></div><dl class="account-details"><div><dt>Espécie</dt><dd>${species[row.species]}</dd></div><div><dt>Raça</dt><dd>${esc(row.breed || "Não informada")}</dd></div><div><dt>Pelagem</dt><dd>${esc(row.coat_description || "Não informada")}</dd></div><div><dt>Características</dt><dd>${esc(row.distinctive_features || "Não informadas")}</dd></div></dl><div class="actions"><a class="btn primary" href="${url("editar-animal", id)}">Editar</a><button class="btn danger" data-action="delete-pet" data-id="${esc(id)}">Excluir animal</button>${localPreview ? `<a class="btn primary" href="${url("carteirinha", id)}">Carteirinha digital</a><a class="btn secondary" href="${url("agenda", id)}">Agenda deste animal</a>` : ""}<a class="btn secondary" href="#meus-animais">Voltar</a></div>`, true), row.name);
+    setPage(shell(row.name, "Cadastro privado do animal.", `<div class="photo-gallery" id="pet-photo-gallery" data-count="0" aria-live="polite"></div><dl class="account-details"><div><dt>Espécie</dt><dd>${species[row.species]}</dd></div><div><dt>Raça</dt><dd>${esc(row.breed || "Não informada")}</dd></div><div><dt>Pelagem</dt><dd>${esc(row.coat_description || "Não informada")}</dd></div><div><dt>Características</dt><dd>${esc(row.distinctive_features || "Não informadas")}</dd></div></dl><div class="actions"><a class="btn primary" href="${url("editar-animal", id)}">Editar</a><button class="btn danger" data-action="delete-pet" data-id="${esc(id)}">Excluir animal</button>${tutorCare ? `<a class="btn primary" href="${url("carteirinha", id)}">Carteirinha digital</a><a class="btn secondary" href="${url("agenda", id)}">Agenda deste animal</a>` : ""}<a class="btn secondary" href="#meus-animais">Voltar</a></div>`, true), row.name);
     void showPetPhotos(id, ticket, "pet-photo-gallery");
     if (localPreview) {
       const occurrences = (await D.listOwnOccurrences()).filter(item => item.pet_id === id);
@@ -875,7 +876,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     medication: "Medicamentos", other: "Outro cuidado",
   });
   async function petCardPage(id, ticket) {
-    if (!localPreview || !UUID.test(id)) return unavailable("Carteirinha indisponível");
+    if (!tutorCare || !UUID.test(id)) return unavailable("Carteirinha indisponível");
     const [pet, card] = await Promise.all([D.getPet(id), D.getPetCard(id)]);
     if (ticket !== generation) return;
     if (!pet) return unavailable("Animal indisponível");
@@ -900,7 +901,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       </form>`, true), "Carteirinha do pet");
   }
   async function careAgenda(petId, ticket) {
-    if (!localPreview) return unavailable("Agenda indisponível");
+    if (!tutorCare) return unavailable("Agenda indisponível");
     const [pets, entries] = await Promise.all([D.listOwnPets(), D.listCareEvents()]);
     if (ticket !== generation) return;
     if (petId && !pets.some((pet) => pet.id === petId)) return unavailable("Animal indisponível");
@@ -927,7 +928,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         </div><p class="form-error" role="alert"></p><button class="btn primary" type="submit">Salvar compromisso</button></form>` : '<p>Cadastre um animal para começar a utilizar a agenda.</p><a class="btn primary" href="#novo-animal">Cadastrar animal</a>'}
       <section aria-labelledby="care-list-title"><h2 id="care-list-title" class="section-heading">Compromissos</h2>
         ${filtered.length ? `<div class="care-list">${cards}</div>` : '<p class="hint">Nenhum cuidado registrado para este filtro.</p>'}
-      </section><p class="hint">Os compromissos ficam neste navegador. O BuscaPet não envia lembretes automáticos nesta versão.</p>`, true), "Agenda de cuidados");
+      </section><p class="hint">${localPreview ? "Os compromissos ficam neste navegador." : "Os compromissos ficam na sua conta privada."} O BuscaPet não envia lembretes automáticos nesta versão.</p>`, true), "Agenda de cuidados");
   }
   async function occurrenceForm(id, type, ticket) {
     const row = id ? await D.getOccurrence(id) : null;
@@ -966,7 +967,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   async function dashboard(ticket) {
     const [petsResult, occurrencesResult, careResult] = await Promise.allSettled([
       D.listOwnPets(), D.listOwnOccurrences(),
-      localPreview ? D.listCareEvents() : Promise.resolve([]),
+      tutorCare ? D.listCareEvents() : Promise.resolve([]),
     ]);
     if (ticket !== generation) return;
     if (petsResult.status === "rejected") throw petsResult.reason;
@@ -976,7 +977,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     const occurrencesAvailable = occurrencesResult.status === "fulfilled";
     const occurrences = occurrencesAvailable ? occurrencesResult.value : [];
     const active = occurrences.filter((row) => row.status === "active").length;
-    const openCare = localPreview && careResult.status === "fulfilled"
+    const openCare = tutorCare && careResult.status === "fulfilled"
       ? careResult.value.filter((entry) => !entry.completed_at).sort((a, b) => a.date.localeCompare(b.date))
       : [];
     const today = nowLocal().slice(0, 10);
@@ -986,7 +987,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       const late = entry.date < today;
       return `<li class="dashboard-care-row"><div><strong>${esc(entry.title)}</strong><span>${esc(petNames.get(entry.pet_id) || "Meu pet")} · ${esc(careKinds[entry.category] || "Cuidado")}</span></div><div><time datetime="${esc(entry.date)}">${esc(stamp)}</time>${late ? '<small class="dashboard-care-late">Atrasado</small>' : ""}</div></li>`;
     }).join("");
-    const careMarkup = localPreview
+    const careMarkup = tutorCare
       ? `<section class="dashboard-care-panel" aria-labelledby="dashboard-care-title">
           <div class="dashboard-section-heading"><div><h2 id="dashboard-care-title">Próximos cuidados</h2><p>Veja os compromissos dos seus animais.</p></div>
           <a class="btn secondary small" href="#agenda">Abrir agenda</a></div>
@@ -1017,7 +1018,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         <a class="btn secondary" href="#publicar/lost">Meu pet sumiu</a>
         <a class="btn secondary" href="#publicar/found">Encontrei um pet</a>
         <a class="btn secondary" href="#meus-animais">Meus animais</a>
-        ${localPreview ? '<a class="btn secondary" href="#agenda">Agenda de cuidados</a><a class="btn secondary" href="#favoritos">Meus favoritos</a>' : ""}
+        ${tutorCare ? '<a class="btn secondary" href="#agenda">Agenda de cuidados</a>' : ""}${localPreview ? '<a class="btn secondary" href="#favoritos">Meus favoritos</a>' : ""}
       </div>
       <div class="dashboard-summary dashboard-summary-tutor" aria-label="Resumo da minha conta">
         ${metrics.map(([number, label]) => `<div><b>${number}</b><span>${label}</span></div>`).join("")}
@@ -1952,14 +1953,14 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         history.replaceState({}, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
         notice = "Senha atualizada. Entre novamente.";
         void render();
-      } else if (form.id === "real-pet-card-form" && localPreview) {
+      } else if (form.id === "real-pet-card-form" && tutorCare) {
         const id = form.dataset.pet;
         const fields = Object.fromEntries(["birth_date", "weight_kg", "microchip", "vaccines",
           "allergies", "medications", "notes"].map((key) => [key, formValue(form, key)]));
         await D.savePetCard(id, fields);
         message("Carteirinha atualizada.");
         navigate(url("carteirinha", id));
-      } else if (form.id === "real-care-form" && localPreview) {
+      } else if (form.id === "real-care-form" && tutorCare) {
         await D.createCareEvent({
           pet_id: formValue(form, "pet_id"), category: formValue(form, "category"),
           date: formValue(form, "date"), title: formValue(form, "title"),
@@ -2150,13 +2151,13 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         const role = target.dataset.role || "tutor";
         window.BPLocalPreview.enter(role);
         navigate(role === "admin" ? "#admin" : returnAfterLogin());
-      } else if (action === "care-toggle" && localPreview) {
+      } else if (action === "care-toggle" && tutorCare) {
         await D.setCareEventComplete(target.dataset.id, target.dataset.done === "true");
         message("Agenda atualizada.");
         void render();
-      } else if (action === "care-delete" && localPreview) {
+      } else if (action === "care-delete" && tutorCare) {
         confirmDialog("Excluir compromisso?", "Este compromisso será excluído da sua agenda.", "confirm-care-delete", target.dataset.id);
-      } else if (action === "confirm-care-delete" && localPreview) {
+      } else if (action === "confirm-care-delete" && tutorCare) {
         await D.deleteCareEvent(target.dataset.id);
         document.querySelector("#real-dialog")?.close();
         message("Compromisso removido.");
