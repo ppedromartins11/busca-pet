@@ -27,7 +27,17 @@ select throws_ok($$insert into public.occurrences(reporter_id,type,city,region,l
 (auth.uid(),'lost','Campo Grande','Centro',now(),'Tentativa de bypass','private')$$,'42501',null,'private creation blocked');
 select throws_ok($$insert into public.sightings(occurrence_id,reporter_id,observed_at,area_description,description) values
 ('a2500000-0000-0000-0000-000000000021',auth.uid(),now(),'Centro','Tentativa de bypass')$$,'42501',null,'sighting bypass blocked');
-with removed as (delete from storage.objects where bucket_id='pet-media' and name like 'a2500000-0000-0000-0000-000000000001/%' returning id) select is((select count(*)::int from removed),0,'client cannot delete shared physical object');
+-- Storage metadata is read-only outside the Storage API. Inspect the RLS policy
+-- here; actual object deletion must be exercised through HTTP in integration tests.
+select ok(exists (
+  select 1 from pg_catalog.pg_policy p
+  where p.polrelid='storage.objects'::regclass
+    and p.polname='v2 block client pet media deletion'
+    and not p.polpermissive and p.polcmd='d'
+    and 'authenticated'::regrole::oid = any(p.polroles)
+    and 'anon'::regrole::oid = any(p.polroles)
+    and pg_catalog.pg_get_expr(p.polqual,p.polrelid) = '(bucket_id <> ''pet-media''::text)'
+), 'restrictive delete policy protects pet-media for both client roles');
 select lives_ok($$delete from public.pet_photos where pet_id='a2500000-0000-0000-0000-000000000011'$$,'private photo metadata can be removed');
 reset role;
 select is((select count(*)::int from storage.objects where bucket_id='pet-media' and name like 'a2500000-0000-0000-0000-000000000001/%'),1,'shared object survives metadata removal');
