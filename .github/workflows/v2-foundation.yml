@@ -67,6 +67,16 @@ jobs:
         run: |
           npm exec -- supabase db lint --help
           npm exec -- supabase db lint --local --schema public,buscapet_private --level error --fail-on error
+      - name: Testar proteção de mídia via Storage HTTP local
+        run: |
+          set -euo pipefail
+          node --check tests/v2-storage-hardening.local.cjs
+          npm exec -- supabase status --help
+          envfile="$(mktemp)"
+          trap 'rm -f "$envfile"' EXIT
+          npm exec -- supabase status -o env > "$envfile"
+          source "$envfile"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" node tests/v2-storage-hardening.local.cjs
       - name: Guardar migrations V2 validadas
         uses: actions/upload-artifact@v4
         with:
