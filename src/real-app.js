@@ -1936,7 +1936,10 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         }
       } else if (form.id === "real-reset") {
         await A.updatePassword(formValue(form, "password"), formValue(form, "passwordConfirmation"));
-        history.replaceState({}, "", location.pathname + location.search + "#login");
+        const cleanUrl = new URL(location.href);
+        cleanUrl.searchParams.delete("auth");
+        cleanUrl.hash = "login";
+        history.replaceState({}, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
         notice = "Senha atualizada. Entre novamente.";
         void render();
       } else if (form.id === "real-pet-card-form" && localPreview) {
