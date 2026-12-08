@@ -71,6 +71,12 @@ jobs:
           test "${#sightings[@]}" -eq 1
           cp supabase/drafts/v2_sighting_domain.sql "${sightings[0]}"
           cp supabase/drafts/v2_sighting_domain.test.sql supabase/tests/v2_sighting_domain.test.sql
+          sleep 1
+          npm exec -- supabase migration new v2_media_business_profile
+          media=(supabase/migrations/*_v2_media_business_profile.sql)
+          test "${#media[@]}" -eq 1
+          cp supabase/drafts/v2_media_business_profile.sql "${media[0]}"
+          cp supabase/drafts/v2_media_business_profile.test.sql supabase/tests/v2_media_business_profile.test.sql
       - name: Iniciar ambiente isolado
         run: npm exec -- supabase start
       - name: Reaplicar migrations sem seed
@@ -89,6 +95,7 @@ jobs:
             supabase/migrations/*_v2_tutor_domain.sql
             supabase/migrations/*_v2_occurrence_domain.sql
             supabase/migrations/*_v2_sighting_domain.sql
+            supabase/migrations/*_v2_media_business_profile.sql
           if-no-files-found: error
           retention-days: 7
       - name: Encerrar ambiente

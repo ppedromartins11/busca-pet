@@ -16,7 +16,8 @@ insert into expected_maintenance_targets(name) values
 insert into expected_maintenance_targets(name)
 select name from (values
   ('public.pet_cards'), ('public.care_events'), ('public.favorites'),
-  ('public.occurrence_animal_details'), ('buscapet_private.occurrence_contacts')
+  ('public.occurrence_animal_details'), ('buscapet_private.occurrence_contacts'),
+  ('public.personal_profiles'), ('buscapet_private.business_details')
 ) as candidates(name) where to_regclass(name) is not null;
 select plan(29 + (select count(*)::integer from expected_maintenance_targets));
 
