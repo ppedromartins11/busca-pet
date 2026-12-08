@@ -162,13 +162,13 @@ site_url = "http://127.0.0.1:3000"
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
 additional_redirect_urls = [
-  "http://127.0.0.1:3000/#login",
+  "http://127.0.0.1:3000/?auth=confirm",
   "http://127.0.0.1:3000/?auth=reset",
-  "http://localhost:3000/#login",
+  "http://localhost:3000/?auth=confirm",
   "http://localhost:3000/?auth=reset",
-  "http://127.0.0.1:5173/#login",
+  "http://127.0.0.1:5173/?auth=confirm",
   "http://127.0.0.1:5173/?auth=reset",
-  "http://localhost:5173/#login",
+  "http://localhost:5173/?auth=confirm",
   "http://localhost:5173/?auth=reset",
   "https://127.0.0.1:3000"
 ]
