@@ -49,14 +49,21 @@ jobs:
         run: |
           docker info
           npm exec -- supabase --version
-      - name: Gerar migration candidata de hardening
+      - name: Conferir migration de hardening
         run: |
           set -euo pipefail
-          npm exec -- supabase migration new v2_contract_hardening
           shopt -s nullglob
           files=(supabase/migrations/*_v2_contract_hardening.sql)
-          test "${#files[@]}" -eq 1
-          cp supabase/drafts/v2_contract_hardening.sql "${files[0]}"
+          test "${#files[@]}" -le 1
+          if [ "${#files[@]}" -eq 0 ]; then
+            npm exec -- supabase migration new v2_contract_hardening
+            files=(supabase/migrations/*_v2_contract_hardening.sql)
+            test "${#files[@]}" -eq 1
+            cp supabase/drafts/v2_contract_hardening.sql "${files[0]}"
+          else
+            test "${files[0]}" = "supabase/migrations/20261208204606_v2_contract_hardening.sql"
+            cmp supabase/drafts/v2_contract_hardening.sql "${files[0]}"
+          fi
       - name: Iniciar ambiente isolado
         run: npm exec -- supabase start
       - name: Reaplicar migrations sem seed
