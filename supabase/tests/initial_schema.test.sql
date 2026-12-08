@@ -81,13 +81,13 @@ select throws_ok($$insert into public.occurrence_photos(occurrence_id, uploaded_
   ('30000000-0000-0000-0000-000000000001',
   '10000000-0000-0000-0000-000000000001', 'missing.jpg', 'image/jpeg', 100)$$,
   '42501', null, 'metadata requires matching owned object');
-select lives_ok($select public.create_sighting_v2(
+select lives_ok($$select public.create_sighting_v2(
   '30000000-0000-0000-0000-000000000001', now(), 'Centro', 'Vi o animal',
-  null,null,null,null,false)$, 'tutor can register a sighting via v2');
-select throws_ok($insert into public.occurrences(reporter_id, type, city, region,
+  null,null,null,null,false)$$, 'tutor can register a sighting via v2');
+select throws_ok($$insert into public.occurrences(reporter_id, type, city, region,
   last_seen_at, description, visibility) values
   ('10000000-0000-0000-0000-000000000001', 'lost', 'Cuiaba', 'Centro', now(),
-  'Ocorrencia privada com retorno', 'private') returning id$,
+  'Ocorrencia privada com retorno', 'private') returning id$$,
   '42501', null, 'new private direct insert denied');
 select is((select count(*)::int from public.occurrences), 2, 'owner sees existing public and private');
 select is((select count(*)::int from public.sightings), 2, 'reporter sees submitted sighting');
@@ -120,15 +120,15 @@ select throws_ok($$select public.set_account_status(
   '42501', null, 'moderator cannot suspend administrator');
 
 set local role service_role;
-select throws_ok($select public.ingest_guest_sighting(
+select throws_ok($$select public.ingest_guest_sighting(
   repeat('a', 64), '50000000-0000-0000-0000-000000000001',
   '30000000-0000-0000-0000-000000000001', now(),
-  'Centro', 'Relato anonimo', -15.6, -56.1)$,
+  'Centro', 'Relato anonimo', -15.6, -56.1)$$,
   '22023', null, 'trusted guest endpoint rejects exact coordinates');
-select lives_ok($select public.ingest_guest_sighting(
+select lives_ok($$select public.ingest_guest_sighting(
   repeat('a', 64), '50000000-0000-0000-0000-000000000001',
   '30000000-0000-0000-0000-000000000001', now(),
-  'Centro', 'Relato anonimo')$,
+  'Centro', 'Relato anonimo')$$,
   'trusted endpoint can ingest anonymous text sighting');
 select lives_ok($$select public.ingest_guest_sighting(
   repeat('a', 64), ('50000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid,
