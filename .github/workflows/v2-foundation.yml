@@ -49,6 +49,14 @@ jobs:
         run: |
           docker info
           npm exec -- supabase --version
+      - name: Gerar migration candidata de hardening
+        run: |
+          set -euo pipefail
+          npm exec -- supabase migration new v2_contract_hardening
+          shopt -s nullglob
+          files=(supabase/migrations/*_v2_contract_hardening.sql)
+          test "${#files[@]}" -eq 1
+          cp supabase/drafts/v2_contract_hardening.sql "${files[0]}"
       - name: Iniciar ambiente isolado
         run: npm exec -- supabase start
       - name: Reaplicar migrations sem seed
@@ -68,6 +76,7 @@ jobs:
             supabase/migrations/*_v2_occurrence_domain.sql
             supabase/migrations/*_v2_sighting_domain.sql
             supabase/migrations/*_v2_media_business_profile.sql
+            supabase/migrations/*_v2_contract_hardening.sql
           if-no-files-found: error
           retention-days: 7
       - name: Encerrar ambiente

@@ -198,11 +198,11 @@ select throws_ok($$insert into public.occurrences(reporter_id, type, city,
   ('97300000-0000-0000-0000-000000000001', 'lost', 'Cuiaba', 'Centro', now(),
   'Attempt to insert a row owned by another account.')$$,
   '42501', null, 'user B cannot spoof reporter_id on insert');
-select lives_ok($$insert into public.occurrences(reporter_id, type, city,
-  region, last_seen_at, description) values
-  (auth.uid(), 'lost', 'Cuiaba', 'Centro', now(),
-  'User B can create an occurrence owned by their own account.') returning id$$,
-  'active user can create an owned row with a limited returning projection');
+select lives_ok($select public.create_occurrence_v2(
+  'found',null,'Cuiaba','Centro',null,now(),
+  'User B can create an occurrence owned by their own account.',0,
+  '{"species":"dog"}','5565999999999',true)$,
+  'active user can create an owned row through the v2 RPC');
 select throws_ok($$insert into public.occurrences(reporter_id, type, city,
   region, last_seen_at, description) values
   (auth.uid(), 'lost', 'Cuiaba', 'Centro', now(),
