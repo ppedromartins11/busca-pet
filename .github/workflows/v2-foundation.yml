@@ -76,6 +76,15 @@ jobs:
           npm exec -- supabase status -o env > "$envfile"
           source "$envfile"
           SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" node tests/v2-storage-hardening.local.cjs
+      - name: Testar cadastro e login via Auth HTTP local
+        run: |
+          set -euo pipefail
+          node --check tests/v2-auth.local.cjs
+          envfile="$(mktemp)"
+          trap 'rm -f "$envfile"' EXIT
+          npm exec -- supabase status -o env > "$envfile"
+          source "$envfile"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" node tests/v2-auth.local.cjs
       - name: Guardar migrations V2 validadas
         uses: actions/upload-artifact@v4
         with:
