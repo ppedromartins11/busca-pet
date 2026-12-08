@@ -107,23 +107,25 @@
         unwrap(await supabase.rpc("switch_active_role", { p_role: "colaborador" }), "Não foi possível ativar a função Colaborador.");
       pendingWrite(null);
     }
-    async function hydrate(session, { onboarding = true, event = "INITIAL_SESSION" } = {}) {
+    async function hydrate(session, { onboarding = true, event = "INITIAL_SESSION", epoch = authEpoch } = {}) {
+      if (epoch !== authEpoch) return null;
       if (!session) { setEmpty(false, "signed-out"); return null; }
-      const epoch = authEpoch;
       const { data: identity, error: identityError } = await supabase.auth.getUser();
+      if (epoch !== authEpoch) return null;
       if (identityError || !identity?.user || identity.user.id !== session.user.id)
         throw authError(identityError?.code || "SESSION_INVALID", "Sessão inválida. Entre novamente.");
       if (onboarding) await completeOnboarding(identity.user);
+      if (epoch !== authEpoch) return null;
       const [profileResult, rolesResult, partnerResult] = await Promise.all([
         supabase.from("profiles").select("id,full_name,active_role,status,created_at").eq("id", identity.user.id).single(),
         supabase.from("user_roles").select("role").eq("user_id", identity.user.id),
         supabase.from("partner_profiles").select("organization_type,public_name,city,region,responsible_name,cnpj,status")
           .eq("user_id", identity.user.id).maybeSingle(),
       ]);
+      if (epoch !== authEpoch) return null;
       const profile = unwrap(profileResult, "Não foi possível carregar seu perfil.");
       const roles = unwrap(rolesResult, "Não foi possível carregar suas funções.");
       const partner = unwrap(partnerResult, "Não foi possível carregar a solicitação de parceiro.");
-      if (epoch !== authEpoch) return copy(currentUser);
       if (profile.status !== "active") {
         await supabase.auth.signOut();
         setEmpty(false, "account-suspended");
@@ -162,15 +164,21 @@
     }
     supabase.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY") recoveryGranted = true;
+      else if (event === "SIGNED_IN" && currentUser?.id !== session?.user?.id) recoveryGranted = false;
       if (event === "SIGNED_OUT") { setEmpty(false, "signed-out"); return; }
       if (explicitAuthOperation && event === "SIGNED_IN") return;
       if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED" || event === "PASSWORD_RECOVERY") {
         // A chamada ao Data API deve ocorrer fora do callback do GoTrue.
-        setTimeout(() => hydrate(session, { event }).catch((error) => {
+        const epoch = authEpoch;
+        setTimeout(() => {
+          if (epoch !== authEpoch) return;
+          hydrate(session, { event, epoch }).catch((error) => {
+          if (epoch !== authEpoch) return;
           authIssue = error.message;
           // Falha transitória de perfil no refresh não é logout.
           if (event !== "TOKEN_REFRESHED") setEmpty(false, "session-invalid");
-        }), 0);
+          });
+        }, 0);
       }
     });
     const ready = (async () => {
@@ -187,6 +195,8 @@
       let cleanEmail;
       try { cleanEmail = V.email(email); } catch (error) { throw authError("INVALID_EMAIL", error.message); }
       if (!String(password || "")) throw authError("INVALID_CREDENTIALS", "Informe sua senha.");
+      authEpoch += 1;
+      recoveryGranted = false;
       explicitAuthOperation = true;
       try {
         const { data, error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
@@ -209,6 +219,8 @@
       if (!validation.valid) throw authError("VALIDATION_ERROR", "Revise os campos indicados.", { fields: validation.errors });
       const password = V.password(data.password);
       const redirect = `${location.origin}${location.pathname}#login`;
+      authEpoch += 1;
+      recoveryGranted = false;
       explicitAuthOperation = true;
       try {
         const result = await supabase.auth.signUp({
@@ -302,8 +314,11 @@
       return { message: "Se o cadastro estiver pendente, enviaremos outro e-mail de confirmação." };
     }
     async function refresh() {
-      const { data } = await supabase.auth.getSession();
-      return hydrate(data?.session);
+      const epoch = authEpoch;
+      const result = await supabase.auth.getSession();
+      if (epoch !== authEpoch) return null;
+      const data = unwrap(result, "Não foi possível recuperar a sessão.");
+      return hydrate(data.session, { epoch });
     }
     const getSession = () => {
       if (currentSession && Date.parse(currentSession.expiresAt) <= Date.now()) setEmpty(true);
