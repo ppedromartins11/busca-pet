@@ -18,9 +18,9 @@ values ('73000000-0000-0000-0000-000000000001',
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '71000000-0000-0000-0000-000000000001', true);
-select lives_ok($select public.create_occurrence_v2(
+select lives_ok($$select public.create_occurrence_v2(
   'found',null,'Cuiaba','Centro',null,now(),'Conta comum publica animal encontrado',
-  0,'{"species":"dog"}','5565999999999',true)$,
+  0,'{"species":"dog"}','5565999999999',true)$$,
   'common account publishes found occurrence without collaborator role');
 select throws_ok($$insert into public.user_roles(user_id, role) values
   ('71000000-0000-0000-0000-000000000001', 'administrador')$$,
@@ -30,9 +30,9 @@ select throws_ok($$update public.profiles set active_role = 'administrador'
   '42501', null, 'active_role cannot grant administrative privilege');
 
 select set_config('request.jwt.claim.sub', '71000000-0000-0000-0000-000000000002', true);
-select lives_ok($select public.create_sighting_v2(
+select lives_ok($$select public.create_sighting_v2(
   '73000000-0000-0000-0000-000000000001',now(),'Centro','Conta comum registra avistamento de outra pessoa',
-  null,null,null,null,false)$,
+  null,null,null,null,false)$$,
   'common account records sighting for another public occurrence');
 select is((select count(*)::int from public.pets where id = '72000000-0000-0000-0000-000000000001'), 0,
   'other common account cannot read private pet');
