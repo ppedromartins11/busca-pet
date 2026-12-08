@@ -1627,6 +1627,16 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     try {
       await A.ready;
       if (ticket !== generation) return;
+      if (!localPreview && new URLSearchParams(location.search).get("auth") === "confirm") {
+        // Auth owns the fragment during callback processing. Route only after
+        // its initialization and remove the one-time callback marker.
+        const cleanUrl = new URL(location.href);
+        cleanUrl.searchParams.delete("auth");
+        cleanUrl.hash = A.getSession() ? "home" : "login";
+        history.replaceState({}, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+        void render();
+        return;
+      }
       if (new URLSearchParams(location.search).get("auth") === "reset" && route !== "redefinir-senha") {
         navigate("#redefinir-senha");
         return;
