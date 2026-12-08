@@ -49,34 +49,6 @@ jobs:
         run: |
           docker info
           npm exec -- supabase --version
-      - name: Gerar migration candidata com a CLI
-        run: |
-          set -euo pipefail
-          npm exec -- supabase migration new --help
-          npm exec -- supabase migration new v2_tutor_domain
-          shopt -s nullglob
-          files=(supabase/migrations/*_v2_tutor_domain.sql)
-          test "${#files[@]}" -eq 1
-          cp supabase/drafts/v2_tutor_domain.sql "${files[0]}"
-          cp supabase/drafts/v2_tutor_domain.test.sql supabase/tests/v2_tutor_domain.test.sql
-          sleep 1
-          npm exec -- supabase migration new v2_occurrence_domain
-          occurrences=(supabase/migrations/*_v2_occurrence_domain.sql)
-          test "${#occurrences[@]}" -eq 1
-          cp supabase/drafts/v2_occurrence_domain.sql "${occurrences[0]}"
-          cp supabase/drafts/v2_occurrence_domain.test.sql supabase/tests/v2_occurrence_domain.test.sql
-          sleep 1
-          npm exec -- supabase migration new v2_sighting_domain
-          sightings=(supabase/migrations/*_v2_sighting_domain.sql)
-          test "${#sightings[@]}" -eq 1
-          cp supabase/drafts/v2_sighting_domain.sql "${sightings[0]}"
-          cp supabase/drafts/v2_sighting_domain.test.sql supabase/tests/v2_sighting_domain.test.sql
-          sleep 1
-          npm exec -- supabase migration new v2_media_business_profile
-          media=(supabase/migrations/*_v2_media_business_profile.sql)
-          test "${#media[@]}" -eq 1
-          cp supabase/drafts/v2_media_business_profile.sql "${media[0]}"
-          cp supabase/drafts/v2_media_business_profile.test.sql supabase/tests/v2_media_business_profile.test.sql
       - name: Iniciar ambiente isolado
         run: npm exec -- supabase start
       - name: Reaplicar migrations sem seed
@@ -87,7 +59,7 @@ jobs:
         run: |
           npm exec -- supabase db lint --help
           npm exec -- supabase db lint --local --schema public,buscapet_private --level error --fail-on error
-      - name: Guardar migration candidata validada
+      - name: Guardar migrations V2 validadas
         uses: actions/upload-artifact@v4
         with:
           name: v2-domain-migrations
