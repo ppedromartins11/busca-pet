@@ -512,6 +512,66 @@ export function createRemoteStore(client) {
       if (!rows?.length) problem("NOT_FOUND", "Animal não encontrado ou sem permissão.");
       return true;
     },
+    // Tutor V2: only the existing RLS-protected tables; no privileged client.
+    async getPetCard(petId) {
+      await currentUser();
+      return checked(configured().from("pet_cards").select().eq("pet_id", requiredUuid(petId, "Animal")).maybeSingle());
+    },
+    async savePetCard(petId, fields = {}) {
+      await currentUser();
+      const id = requiredUuid(petId, "Animal");
+      const rawWeight = String(fields.weight_kg ?? "").trim();
+      if (rawWeight && (!/^\d{1,3}(?:[.,]\d{1,2})?$/.test(rawWeight) || Number(rawWeight.replace(",", ".")) <= 0))
+        problem("VALIDATION", "Informe um peso válido em kg.");
+      const patch = {
+        birth_date: dateOnly(fields.birth_date, "Data de nascimento"),
+        weight_kg: rawWeight ? Number(rawWeight.replace(",", ".")) : null,
+      };
+      for (const [key, label, max] of [
+        ["microchip", "Microchip", 40], ["vaccines", "Vacinas", 500],
+        ["allergies", "Alergias", 500], ["medications", "Medicamentos", 500],
+        ["notes", "Observações", 600],
+      ]) patch[key] = optionalText(String(fields[key] ?? "").trim(), label, max) || "";
+      // Avoid upsert: the conflict key pet_id intentionally has no UPDATE grant.
+      const update = () => one(configured().from("pet_cards").update(patch).eq("pet_id", id).select(), "Carteirinha");
+      if (await api.getPetCard(id)) return update();
+      try {
+        return await one(configured().from("pet_cards").insert({pet_id:id,...patch}).select(), "Carteirinha");
+      } catch (error) {
+        if (error.code !== "CONFLICT") throw error;
+        return update(); // Concurrent initial insert; RLS still applies.
+      }
+    },
+    async listCareEvents(petId = null) {
+      await currentUser();
+      let query = configured().from("care_events").select();
+      if (petId) query = query.eq("pet_id", requiredUuid(petId, "Animal"));
+      return checked(query.order("date", {ascending:true}).order("title", {ascending:true}));
+    },
+    async createCareEvent(fields = {}) {
+      await currentUser();
+      const date = dateOnly(fields.date, "Data");
+      if (!date) problem("VALIDATION", "Informe uma data válida.");
+      return one(configured().from("care_events").insert({
+        pet_id: requiredUuid(fields.pet_id, "Animal"),
+        title: requiredText(fields.title, "Título", 3, 100),
+        category: choice(fields.category, ["vaccination","vet","grooming","medication","other"], "Tipo"),
+        date,
+        notes: optionalText(String(fields.notes ?? "").trim(), "Observações", 300) || "",
+      }).select(), "Compromisso");
+    },
+    async setCareEventComplete(id, completed) {
+      await currentUser();
+      if (typeof completed !== "boolean") problem("VALIDATION", "Situação inválida.");
+      return one(configured().from("care_events").update({completed_at: completed ? new Date().toISOString() : null})
+        .eq("id", requiredUuid(id, "Compromisso")).select(), "Compromisso");
+    },
+    async deleteCareEvent(id) {
+      await currentUser();
+      const rows = await checked(configured().from("care_events").delete().eq("id", requiredUuid(id, "Compromisso")).select("id"));
+      if (!rows?.length) problem("NOT_FOUND", "Compromisso não encontrado ou sem permissão.");
+      return true;
+    },
     async listPublicOccurrences(filters = {}) {
       let query = configured().from("public_occurrences").select(PUBLIC_OCCURRENCE_COLUMNS);
       if (filters.type) query = query.eq("type", choice(filters.type, ["lost", "found"], "Tipo"));
