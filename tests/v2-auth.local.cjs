@@ -17,15 +17,56 @@ function success(result,label) {
   if (result.error) throw new Error(label + ": " + result.error.message);
   return result.data;
 }
+const mailpit = "http://127.0.0.1:54324";
+const redirectBase = "http://127.0.0.1:3000/";
+const seen = new Set();
+async function followEmail(type, client, expectedRedirect) {
+  // Read only the local test mailbox, never emit token URLs or credentials.
+  let href;
+  for (let attempt=0;attempt<30 && !href;attempt++) {
+    const response = await fetch(mailpit+"/api/v1/messages");
+    assert.ok(response.ok,"Mailpit list endpoint");
+    const {messages} = await response.json();
+    for (const summary of messages || []) {
+      if (seen.has(summary.ID) || !summary.To?.some(to=>to.Address===email)) continue;
+      const detail = await fetch(mailpit+"/api/v1/message/"+encodeURIComponent(summary.ID));
+      assert.ok(detail.ok,"Mailpit message endpoint");
+      const message = await detail.json();
+      const links = [...(message.HTML || "").matchAll(/href=["']([^"']+)["']/gi)].map(m=>m[1].replace(/&amp;/g,"&"));
+      for (const link of links) {
+        let candidate;
+        try { candidate = new URL(link); } catch { continue; }
+        if (!["localhost","127.0.0.1"].includes(candidate.hostname) || candidate.port!==new URL(url).port || candidate.pathname!=="/auth/v1/verify" || candidate.searchParams.get("type")!==type) continue;
+        href = candidate; seen.add(summary.ID); break;
+      }
+      if (href) break;
+    }
+    if (!href) await new Promise(resolve=>setTimeout(resolve,500));
+  }
+  assert.ok(href,"expected local "+type+" email");
+  const verified = await fetch(href,{redirect:"manual"});
+  assert.ok([302,303,307].includes(verified.status),"verification must redirect");
+  const callback = new URL(verified.headers.get("location"));
+  assert.equal(callback.origin,new URL(expectedRedirect).origin,"callback origin");
+  assert.equal(callback.pathname,new URL(expectedRedirect).pathname,"callback path");
+  assert.equal(callback.search,new URL(expectedRedirect).search,"callback query");
+  const tokens = new URLSearchParams(callback.hash.slice(1));
+  assert.ok(tokens.get("access_token") && tokens.get("refresh_token"),"verification must issue a session");
+  const session = success(await client.auth.setSession({access_token:tokens.get("access_token"),refresh_token:tokens.get("refresh_token")}),"accept verified session");
+  assert.equal(session.user.id,id,"verified identity");
+}
 async function main() {
   try {
     const weak = await client.auth.signUp({email,password:"Ab1!xyz"});
     assert.ok(weak.error,"server must reject a seven-character password");
-    const signup = success(await client.auth.signUp({email,password,options:{data:{full_name:"Pessoa Teste",role:"administrador",active_role:"administrador"}}}),"signup");
+    const signup = success(await client.auth.signUp({email,password,options:{emailRedirectTo:redirectBase+"#login",data:{full_name:"Pessoa Teste",role:"administrador",active_role:"administrador"}}}),"signup");
     id = signup.user.id;
-    // This disposable local configuration intentionally disables email
-    // confirmation. The actual confirmation/recovery flow is a separate gate.
-    assert.ok(signup.session,"local signup should establish session");
+    assert.equal(signup.session,null,"unconfirmed signup must not establish a session");
+    const unconfirmed = await client.auth.signInWithPassword({email,password});
+    assert.equal(unconfirmed.error?.code,"email_not_confirmed","unconfirmed login denied");
+    await followEmail("signup",client,redirectBase+"#login");
+    const verifiedUser = success(await client.auth.getUser(),"confirmed identity");
+    assert.ok(verifiedUser.user.email_confirmed_at,"email must be confirmed");
     const profile = success(await client.from("profiles").select("id,full_name,active_role").eq("id",id).single(),"own profile");
     assert.equal(profile.full_name,"Pessoa Teste");
     assert.equal(profile.active_role,"tutor");
@@ -44,7 +85,22 @@ async function main() {
     assert.ok(anonymous.error || anonymous.data.length===0,"anonymous must not read private profile");
     success(await client.auth.signOut(),"final sign out");
     assert.equal(success(await client.auth.getSession(),"session after sign out").session,null);
-    console.log("PASS: server password minimum, signup, role isolation, invalid/valid login, verified identity, anonymous isolation and logout.");
+    // Recovery uses a different link and password, then proves old access fails.
+    await new Promise(resolve=>setTimeout(resolve,1200));
+    const resetUrl = redirectBase+"?auth=reset";
+    success(await guest.auth.resetPasswordForEmail(email,{redirectTo:resetUrl}),"request password reset");
+    await followEmail("recovery",guest,resetUrl);
+    const newPassword = "New-"+randomUUID()+"-Aa1!";
+    success(await guest.auth.updateUser({password:newPassword}),"reset password");
+    success(await guest.auth.signOut(),"logout recovery session");
+    const obsolete = await client.auth.signInWithPassword({email,password});
+    assert.ok(obsolete.error,"old password must fail");
+    const renewed = success(await client.auth.signInWithPassword({email,password:newPassword}),"new password login");
+    assert.equal(renewed.user.id,id);
+    const refreshed = success(await client.auth.refreshSession(),"refresh session");
+    assert.equal(refreshed.user.id,id);
+    success(await client.auth.signOut(),"logout renewed session");
+    console.log("PASS: signup confirmation email, unverified denial, role isolation, login, recovery email, password change, refresh and logout.");
   } finally {
     if(id) success(await service.auth.admin.deleteUser(id),"cleanup account");
   }
