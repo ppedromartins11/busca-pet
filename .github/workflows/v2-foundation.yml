@@ -59,11 +59,18 @@ jobs:
           test "${#files[@]}" -eq 1
           cp supabase/drafts/v2_tutor_domain.sql "${files[0]}"
           cp supabase/drafts/v2_tutor_domain.test.sql supabase/tests/v2_tutor_domain.test.sql
+          sleep 1
           npm exec -- supabase migration new v2_occurrence_domain
           occurrences=(supabase/migrations/*_v2_occurrence_domain.sql)
           test "${#occurrences[@]}" -eq 1
           cp supabase/drafts/v2_occurrence_domain.sql "${occurrences[0]}"
           cp supabase/drafts/v2_occurrence_domain.test.sql supabase/tests/v2_occurrence_domain.test.sql
+          sleep 1
+          npm exec -- supabase migration new v2_sighting_domain
+          sightings=(supabase/migrations/*_v2_sighting_domain.sql)
+          test "${#sightings[@]}" -eq 1
+          cp supabase/drafts/v2_sighting_domain.sql "${sightings[0]}"
+          cp supabase/drafts/v2_sighting_domain.test.sql supabase/tests/v2_sighting_domain.test.sql
       - name: Iniciar ambiente isolado
         run: npm exec -- supabase start
       - name: Reaplicar migrations sem seed
@@ -81,6 +88,7 @@ jobs:
           path: |
             supabase/migrations/*_v2_tutor_domain.sql
             supabase/migrations/*_v2_occurrence_domain.sql
+            supabase/migrations/*_v2_sighting_domain.sql
           if-no-files-found: error
           retention-days: 7
       - name: Encerrar ambiente
