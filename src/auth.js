@@ -218,7 +218,7 @@
       const validation = V.signUpData(data);
       if (!validation.valid) throw authError("VALIDATION_ERROR", "Revise os campos indicados.", { fields: validation.errors });
       const password = V.password(data.password);
-      const redirect = `${location.origin}${location.pathname}#login`;
+      const redirect = `${location.origin}${location.pathname}?auth=confirm`;
       authEpoch += 1;
       recoveryGranted = false;
       explicitAuthOperation = true;
@@ -309,7 +309,7 @@
       let cleanEmail;
       try { cleanEmail = V.email(email); } catch (error) { throw authError("INVALID_EMAIL", error.message); }
       unwrap(await supabase.auth.resend({ type: "signup", email: cleanEmail,
-        options: { emailRedirectTo: `${location.origin}${location.pathname}#login` },
+        options: { emailRedirectTo: `${location.origin}${location.pathname}?auth=confirm` },
       }), "Não foi possível reenviar o e-mail agora.");
       return { message: "Se o cadastro estiver pendente, enviaremos outro e-mail de confirmação." };
     }
