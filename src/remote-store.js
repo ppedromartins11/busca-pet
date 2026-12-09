@@ -152,19 +152,19 @@ function cleanOccurrence(input, partial = false) {
   const add = (key, parse) => {
     if (!partial || Object.hasOwn(input, key)) result[key] = parse(input[key]);
   };
-  add("pet_id", (value) => value ? requiredUuid(value, "Animal") : null);
+  if (!partial) add("pet_id", (value) => value ? requiredUuid(value, "Animal") : null);
   if (!partial) {
     result.type = choice(input.type, ["lost", "found"], "Tipo");
-    result.visibility = choice(input.visibility || "public", ["public", "private"], "Visibilidade");
+    result.visibility = choice(input.visibility || "public", ["public"], "Visibilidade");
   }
   add("city", (value) => requiredText(value, "Cidade", 2, 80));
   add("region", (value) => requiredText(value, "Região", 2, 100));
   add("public_reference", (value) => optionalText(value, "Referência pública", 200));
-  add("last_seen_at", (value) => dateTime(value, "Data"));
+  add("last_seen_at", (value) => pastDateTime(value, "Data"));
   add("description", (value) => requiredText(value, "Descrição", 10, 2000));
   add("reward_cents", (value) => {
     const amount = value == null || value === "" ? 0 : Number(value);
-    if (!Number.isSafeInteger(amount) || amount < 0 || amount > 2147483647)
+    if (!Number.isSafeInteger(amount) || amount < 0 || amount > 100000000)
       problem("VALIDATION", "Recompensa inválida.");
     return amount;
   });
@@ -696,14 +696,48 @@ export function createRemoteStore(client) {
       }));
     },
     async createOccurrence(input) {
-      const { id } = await currentUser();
-      const inserted = await one(configured().from("occurrences")
-        .insert({ ...cleanOccurrence(input), reporter_id: id }).select("id"), "Ocorrência");
-      return getOwnedOccurrence(inserted.id);
+      await currentUser();
+      const data = cleanOccurrence(input);
+      const consent = input.contact_enabled ?? false;
+      const phone = input.contact_whatsapp || null;
+      if (typeof consent !== "boolean" || (consent ? !/^55\d{10,11}$/.test(phone || "") : phone !== null))
+        problem("VALIDATION", "Informe um WhatsApp válido e autorize o contato.");
+      if (data.type === "lost" && !data.pet_id)
+        problem("VALIDATION", "Escolha um animal da sua conta.");
+      if (data.type === "found" && (data.pet_id || data.reward_cents !== 0 || !consent))
+        problem("VALIDATION", "Animal encontrado exige contato autorizado, sem vínculo ou recompensa.");
+      const traits = input.found_traits || {};
+      const publicTraits = data.type === "found" ? {
+        species: choice(traits.species || "unknown", ["dog","cat","other","unknown"], "Espécie"),
+        size: choice(traits.size || "unknown", ["small","medium","large","unknown"], "Porte"),
+        sex: choice(traits.sex || "unknown", ["female","male","unknown"], "Sexo"),
+        breed: optionalText(traits.breed, "Raça", 120) || "",
+        coat_description: optionalText(traits.coat_description, "Pelagem", 500) || "",
+      } : {};
+      const id = await checked(configured().rpc("create_occurrence_v2", {
+        p_type: data.type, p_pet_id: data.pet_id, p_city: data.city, p_region: data.region,
+        p_public_reference: data.public_reference, p_last_seen_at: data.last_seen_at,
+        p_description: data.description, p_reward_cents: data.reward_cents,
+        p_traits: publicTraits, p_whatsapp: phone, p_consent: consent,
+      }));
+      return getOwnedOccurrence(requiredUuid(id, "Ocorrência"));
+    },
+    async getOccurrenceAnimalDetails(id) {
+      return checked(configured().from("occurrence_animal_details")
+        .select("pet_name,species,size,sex,breed,coat_description")
+        .eq("occurrence_id", requiredUuid(id, "Ocorrência")).maybeSingle());
+    },
+    async getOccurrenceContact(id) {
+      await currentUser();
+      return checked(configured().rpc("get_occurrence_contact_v2", {
+        p_occurrence: requiredUuid(id, "Ocorrência"),
+      }));
     },
     async updateOccurrence(id, patch) {
       await currentUser();
       const occurrenceId = requiredUuid(id, "Ocorrência");
+      if (["pet_id", "type", "visibility", "found_traits", "contact_enabled", "contact_whatsapp"].some(key => Object.hasOwn(patch || {}, key)))
+        problem("VALIDATION", "Vínculo, características e contato não podem ser alterados neste formulário.");
       await one(configured().from("occurrences").update(cleanOccurrence(patch, true))
         .eq("id", occurrenceId).select("id"), "Ocorrência");
       return getOwnedOccurrence(occurrenceId);

@@ -1,0 +1,56 @@
+const assert = require("node:assert/strict");
+const {randomUUID} = require("node:crypto");
+const {createClient} = require("@supabase/supabase-js");
+const url = process.env.SUPABASE_URL, anon = process.env.SUPABASE_ANON_KEY, serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+if (!/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(url || "") || !anon || !serviceKey) throw Error("Use somente Supabase local.");
+const opts = {auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}};
+const service = createClient(url,serviceKey,opts), guest = createClient(url,anon,opts);
+const users=[], pets=[], occurrences=[];
+function checked(r) {if(r.error) throw Error(r.error.message);return r.data;}
+async function main(){
+  const {createRemoteStore}=await import("../src/remote-store.js");
+  async function account(){
+    const email="occurrence-"+randomUUID()+"@example.test", password="Local-"+randomUUID()+"-Aa1!";
+    const {user}=checked(await service.auth.admin.createUser({email,password,email_confirm:true}));
+    users.push(user.id);
+    const client=createClient(url,anon,opts);
+    checked(await client.auth.signInWithPassword({email,password}));
+    return {client,store:createRemoteStore(client)};
+  }
+  try {
+    const owner=await account(), viewer=await account();
+    const pet=await owner.store.createPet({name:"Lua",species:"cat",size:"small",distinctive_features:"private-marker"});
+    pets.push(pet.id);
+    const base={city:"Campo Grande",region:"Centro",last_seen_at:new Date(Date.now()-60000).toISOString(),description:"Animal visto perto da praça."};
+    const lost=await owner.store.createOccurrence({...base,type:"lost",pet_id:pet.id});
+    occurrences.push(lost.id);
+    assert.equal(lost.is_owner,true);
+    const details=await createRemoteStore(guest).getOccurrenceAnimalDetails(lost.id);
+    assert.equal(details.pet_name,"Lua");
+    assert.equal(details.species,"cat");
+    assert.equal("distinctive_features" in details,false);
+    const publicRow=await viewer.store.getOccurrence(lost.id);
+    assert.equal("pet_id" in publicRow,false);
+    assert.equal("reporter_id" in publicRow,false);
+    await assert.rejects(viewer.store.createOccurrence({...base,type:"lost",pet_id:pet.id}),{code:"DENIED"});
+    await assert.rejects(owner.store.createOccurrence({...base,type:"found"}),{code:"VALIDATION"});
+    const found=await owner.store.createOccurrence({...base,type:"found",contact_enabled:true,contact_whatsapp:"5567999990000",found_traits:{species:"dog",coat_description:"Marrom"}});
+    occurrences.push(found.id);
+    assert.equal((await viewer.store.getOccurrenceAnimalDetails(found.id)).species,"dog");
+    assert.equal(await viewer.store.getOccurrenceContact(found.id),"5567999990000");
+    assert.equal(await viewer.store.getOccurrenceContact(lost.id),null);
+    assert.ok((await guest.rpc("get_occurrence_contact_v2",{p_occurrence:found.id})).error);
+    assert.equal("contact_whatsapp" in await viewer.store.getOccurrence(found.id),false);
+    assert.equal((await owner.store.updateOccurrence(lost.id,{description:"Descrição atualizada do animal."})).description,"Descrição atualizada do animal.");
+    await assert.rejects(owner.store.updateOccurrence(lost.id,{pet_id:null}),{code:"VALIDATION"});
+    await assert.rejects(viewer.store.updateOccurrence(lost.id,{description:"Tentativa de alterar o alerta."}));
+    await owner.store.setOccurrenceStatus(found.id,"closed");
+    assert.equal(await viewer.store.getOccurrenceContact(found.id),null);
+    console.log("PASS: V2 lost/found, public snapshot, contact consent, anonymous denial, owner isolation and editing.");
+  } finally {
+    for(const id of occurrences) checked(await service.from("occurrences").delete().eq("id",id));
+    for(const id of pets) checked(await service.from("pets").delete().eq("id",id));
+    for(const id of users) checked(await service.auth.admin.deleteUser(id));
+  }
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});

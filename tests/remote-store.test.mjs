@@ -43,7 +43,7 @@ function clientMock(reply = () => ({ data: { id: PET_ID }, error: null })) {
 }
 
 test("animal and occurrence derive owner identity from Auth, ignoring forged fields", async () => {
-  const { client, calls } = clientMock();
+  const { client, calls } = clientMock(call => ({ data: call.name === "create_occurrence_v2" ? OCCURRENCE_ID : { id: PET_ID }, error: null }));
   const store = createRemoteStore(client);
   await store.createPet({ name: "Lua", species: "cat", owner_id: PET_ID, status: "admin" });
   const pet = calls.find((call) => call.table === "pets");
@@ -55,11 +55,10 @@ test("animal and occurrence derive owner identity from Auth, ignoring forged fie
     last_seen_at: "2026-10-20T20:00:00.000Z", description: "Animal visto na região central.",
     reporter_id: PET_ID, status: "closed", active_role: "administrador",
   });
-  const occurrence = calls.find((call) => call.table === "occurrences");
-  assert.equal(occurrence.payload.reporter_id, USER_ID);
-  assert.equal(occurrence.payload.visibility, "public");
-  assert.equal("status" in occurrence.payload, false);
-  assert.equal("active_role" in occurrence.payload, false);
+  const occurrence = calls.find((call) => call.name === "create_occurrence_v2");
+  assert.equal(occurrence.params.p_pet_id, PET_ID);
+  assert.deepEqual(Object.keys(occurrence.params).sort(), ["p_city","p_consent","p_description","p_last_seen_at","p_pet_id","p_public_reference","p_region","p_reward_cents","p_traits","p_type","p_whatsapp"]);
+  assert.equal(calls.some(call => call.table === "occurrences"), false);
 });
 
 test("public occurrence reads use the explicit safe view projection", async () => {
@@ -168,13 +167,14 @@ test("occurrence details return public fields for others and owner fields only a
   assert.equal(nonOwnerPrivate.calls.some((call) => call.name === "my_occurrence"), false);
 });
 
-test("occurrence INSERT and UPDATE request only id, then read through the owner RPC", async () => {
+test("occurrence creation uses V2 RPC and UPDATE requests only id, then owner RPC", async () => {
   const ownerRow = {
     id: OCCURRENCE_ID, pet_id: PET_ID, type: "lost", status: "active", visibility: "public",
     city: "Cuiabá", region: "Centro", description: "Descrição pública do alerta.",
   };
   const { client, calls } = clientMock((call) => call.kind === "query"
     ? { data: { id: OCCURRENCE_ID }, error: null }
+    : call.name === "create_occurrence_v2" ? { data: OCCURRENCE_ID, error: null }
     : call.name === "my_occurrence" ? { data: [ownerRow], error: null } : { data: null, error: null });
   const store = createRemoteStore(client);
   const created = await store.createOccurrence({
@@ -182,8 +182,9 @@ test("occurrence INSERT and UPDATE request only id, then read through the owner 
     last_seen_at: "2026-10-23T12:00:00.000Z", description: "Descrição pública do alerta.",
   });
   assert.equal(created.is_owner, true);
-  const inserted = calls.find((call) => call.kind === "query" && call.table === "occurrences" && call.action === "insert");
-  assert.equal(inserted.columns, "id");
+  assert.equal(calls.some(call => call.table === "occurrences" && call.action === "insert"), false);
+  assert.equal(calls.find(call => call.name === "create_occurrence_v2").params.p_consent, false);
+  await assert.rejects(store.updateOccurrence(OCCURRENCE_ID, {pet_id: PET_ID}), {code:"VALIDATION"});
   assert.deepEqual(calls.find((call) => call.name === "my_occurrence")?.params, { p_occurrence: OCCURRENCE_ID });
 
   calls.length = 0;
