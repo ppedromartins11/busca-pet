@@ -13,6 +13,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   const D = window.BPRemoteStore;
   const localPreview = Boolean(window.BPLocalPreview?.active);
   const tutorCare = typeof D.getPetCard === "function" && typeof D.listCareEvents === "function";
+  const favoritesEnabled = typeof D.listFavoriteIds === "function" && typeof D.setFavorite === "function";
   const assessmentMode = Boolean(window.BPLocalPreview?.assessmentMode);
   const returnKey = assessmentMode ? "bp.real.evaluation.returnTo" : "bp.real.returnTo";
   const Drafts = window.BPDrafts;
@@ -265,7 +266,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     const business = localPreview && logged && user()?.activeRole === "parceiro";
     const admin = window.BPPermissions?.can("viewAdminDashboard");
     const moderator = window.BPPermissions?.can("moderate");
-    renderHeaderNavigation({ logged, tutor, business, admin, moderator, localPreview, route, icon });
+    renderHeaderNavigation({ logged, tutor, business, admin, moderator, localPreview, favoritesEnabled, route, icon });
     closeMobileMenu();
   }
   function closeMobileMenu(focus = false) {
@@ -520,7 +521,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     });
     requestAnimationFrame(() => pointPicker?.invalidateSize());
   }
-  const alertCard = item => renderAlertCard(item,{types,states,esc,icon,fmtDate,url,localPreview,favoriteIds});
+  const alertCard = item => renderAlertCard(item,{types,states,esc,icon,fmtDate,url,localPreview,favoriteIds,favoritesEnabled});
   function resultCountText(count) {
     return `${count} ${count === 1 ? "alerta encontrado" : "alertas encontrados"}`;
   }
@@ -586,7 +587,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     const reportLink = canReport
       ? `<a class="btn secondary" href="${url("denunciar", id)}">${user() ? "Denunciar alerta" : "Entrar para denunciar"}</a>`
       : "";
-    setPage(shell(types[row.type], `${row.city} · ${row.region}`, `<a class="back-link" href="#home">‹ Voltar aos alertas</a><div class="detail-layout"><div><div id="real-photo-gallery" class="detail-photo"><span class="photo-placeholder">${icon("paw")}<small>Sem foto</small></span></div></div><div><div class="fact-line"><span class="tag">${row.type === "found" && row.status === "active" ? "Aguardando responsável" : states[row.status]}</span><span class="tag">${row.visibility === "public" ? "Público" : row.visibility === "private" ? "Não publicado" : "Em análise"}</span></div><div class="detail"><div><span class="ico">${icon("pin")}</span><p><small>Local aproximado</small><b>${esc(row.region)} · ${esc(row.city)}</b><small>${esc(row.public_reference || "Sem referência adicional")}</small></p></div><div><span class="ico">${icon("calendar")}</span><p><small>${row.type === "found" ? "Encontrado em" : "Visto em"}</small><b>${fmtDate(row.last_seen_at, true)}</b></p></div></div>${searchActive && row.type === "lost" ? rewardMarkup(row,{esc,icon}) : ""}${searchActive && row.type === "found" ? `<div class="notice"><strong>Animal encontrado · aguardando identificação</strong><p>${mine ? "Mantenha o contato atualizado e confirme a identidade do tutor antes da entrega." : "Se este animal for seu, entre em contato com quem o encontrou e confirme a identidade com informações ou fotos anteriores."}</p>${!contactAvailable && !mine ? "<p>O responsável ainda não disponibilizou um contato autorizado.</p>" : ""}</div>` : ""}${row.status !== "active" ? `<div class="notice" role="status"><strong>Busca encerrada: ${esc(states[row.status])}</strong><p>Este alerta não recebe novos avistamentos ou contatos. O histórico permanece disponível.</p></div>` : ""}${row.type === "found" && row.found_traits ? `<h2 class="section-heading">Características</h2><p class="desc">${esc([species[row.found_traits.species],{small:"Porte pequeno",medium:"Porte médio",large:"Porte grande"}[row.found_traits.size],{female:"Fêmea",male:"Macho"}[row.found_traits.sex],row.found_traits.breed,row.found_traits.coat_description].filter(Boolean).join(" · ") || "Não identificadas")}</p>` : ""}<h2 class="section-heading">Descrição</h2><p class="desc">${esc(row.description)}</p><div class="actions">${localPreview && row.visibility === "public" ? favoriteButton(id,favoriteIds.has(id),{esc,icon}) : ""}<a class="btn secondary" href="${url("mapa", id)}">${icon("map")}Ver no mapa</a>${localPreview && searchActive ? `<a class="btn secondary" href="${url("cartaz", id)}">Criar cartaz</a>` : ""}${localPreview && row.visibility === "public" && row.status === "active" ? `<a class="btn secondary" href="${url("semelhantes", id)}">Possíveis correspondências</a>` : ""}${canSight ? `<a class="btn primary" href="${url("avistamento", id)}">${user() ? "Registrar avistamento" : "Entrar para registrar avistamento"}</a>` : ""}${reportLink}${contactAction}${mine ? `<a class="btn secondary" href="${url("editar", id)}">Editar alerta</a><a class="btn secondary" href="${url("painel-tutor")}">Minha área</a>` : ""}</div>${mine && row.visibility !== "under_review" ? `<div class="actions" aria-label="Alterar situação do alerta">${nextStates.map((state) => `<button class="btn secondary small" data-action="status" data-id="${esc(id)}" data-status="${state}">Marcar: ${states[state]}</button>`).join("")}</div>` : ""}</div></div><section id="real-sightings" aria-label="Avistamentos autorizados"></section>`, false), "Detalhes do alerta");
+    setPage(shell(types[row.type], `${row.city} · ${row.region}`, `<a class="back-link" href="#home">‹ Voltar aos alertas</a><div class="detail-layout"><div><div id="real-photo-gallery" class="detail-photo"><span class="photo-placeholder">${icon("paw")}<small>Sem foto</small></span></div></div><div><div class="fact-line"><span class="tag">${row.type === "found" && row.status === "active" ? "Aguardando responsável" : states[row.status]}</span><span class="tag">${row.visibility === "public" ? "Público" : row.visibility === "private" ? "Não publicado" : "Em análise"}</span></div><div class="detail"><div><span class="ico">${icon("pin")}</span><p><small>Local aproximado</small><b>${esc(row.region)} · ${esc(row.city)}</b><small>${esc(row.public_reference || "Sem referência adicional")}</small></p></div><div><span class="ico">${icon("calendar")}</span><p><small>${row.type === "found" ? "Encontrado em" : "Visto em"}</small><b>${fmtDate(row.last_seen_at, true)}</b></p></div></div>${searchActive && row.type === "lost" ? rewardMarkup(row,{esc,icon}) : ""}${searchActive && row.type === "found" ? `<div class="notice"><strong>Animal encontrado · aguardando identificação</strong><p>${mine ? "Mantenha o contato atualizado e confirme a identidade do tutor antes da entrega." : "Se este animal for seu, entre em contato com quem o encontrou e confirme a identidade com informações ou fotos anteriores."}</p>${!contactAvailable && !mine ? "<p>O responsável ainda não disponibilizou um contato autorizado.</p>" : ""}</div>` : ""}${row.status !== "active" ? `<div class="notice" role="status"><strong>Busca encerrada: ${esc(states[row.status])}</strong><p>Este alerta não recebe novos avistamentos ou contatos. O histórico permanece disponível.</p></div>` : ""}${row.type === "found" && row.found_traits ? `<h2 class="section-heading">Características</h2><p class="desc">${esc([species[row.found_traits.species],{small:"Porte pequeno",medium:"Porte médio",large:"Porte grande"}[row.found_traits.size],{female:"Fêmea",male:"Macho"}[row.found_traits.sex],row.found_traits.breed,row.found_traits.coat_description].filter(Boolean).join(" · ") || "Não identificadas")}</p>` : ""}<h2 class="section-heading">Descrição</h2><p class="desc">${esc(row.description)}</p><div class="actions">${favoritesEnabled && row.visibility === "public" ? favoriteButton(id,favoriteIds.has(id),{esc,icon}) : ""}<a class="btn secondary" href="${url("mapa", id)}">${icon("map")}Ver no mapa</a>${localPreview && searchActive ? `<a class="btn secondary" href="${url("cartaz", id)}">Criar cartaz</a>` : ""}${localPreview && row.visibility === "public" && row.status === "active" ? `<a class="btn secondary" href="${url("semelhantes", id)}">Possíveis correspondências</a>` : ""}${canSight ? `<a class="btn primary" href="${url("avistamento", id)}">${user() ? "Registrar avistamento" : "Entrar para registrar avistamento"}</a>` : ""}${reportLink}${contactAction}${mine ? `<a class="btn secondary" href="${url("editar", id)}">Editar alerta</a><a class="btn secondary" href="${url("painel-tutor")}">Minha área</a>` : ""}</div>${mine && row.visibility !== "under_review" ? `<div class="actions" aria-label="Alterar situação do alerta">${nextStates.map((state) => `<button class="btn secondary small" data-action="status" data-id="${esc(id)}" data-status="${state}">Marcar: ${states[state]}</button>`).join("")}</div>` : ""}</div></div><section id="real-sightings" aria-label="Avistamentos autorizados"></section>`, false), "Detalhes do alerta");
     if (localPreview && row.visibility === "under_review") {
       const visibility = document.querySelector(".detail-layout .fact-line .tag:nth-child(2)");
       if (visibility) visibility.textContent = "Oculta para moderação";
@@ -1018,7 +1019,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         <a class="btn secondary" href="#publicar/lost">Meu pet sumiu</a>
         <a class="btn secondary" href="#publicar/found">Encontrei um pet</a>
         <a class="btn secondary" href="#meus-animais">Meus animais</a>
-        ${tutorCare ? '<a class="btn secondary" href="#agenda">Agenda de cuidados</a>' : ""}${localPreview ? '<a class="btn secondary" href="#favoritos">Meus favoritos</a>' : ""}
+        ${tutorCare ? '<a class="btn secondary" href="#agenda">Agenda de cuidados</a>' : ""}${favoritesEnabled ? '<a class="btn secondary" href="#favoritos">Meus favoritos</a>' : ""}
       </div>
       <div class="dashboard-summary dashboard-summary-tutor" aria-label="Resumo da minha conta">
         ${metrics.map(([number, label]) => `<div><b>${number}</b><span>${label}</span></div>`).join("")}
@@ -1588,7 +1589,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     document.querySelector("#real-screen .account-details")?.insertAdjacentHTML("afterend", `<form class="form" id="real-account-form"><label>Nome de exibição<input class="control" name="full_name" value="${esc(current.name)}" minlength="2" maxlength="80" required></label><p class="form-error" role="alert"></p><button class="btn secondary" type="submit">Salvar nome</button></form>`);
   }
   async function favorites(ticket) {
-    if(!localPreview)return unavailable("Favoritos indisponíveis");
+    if(!favoritesEnabled)return unavailable("Favoritos indisponíveis");
     const rows=await D.listFavorites();
     if(ticket!==generation)return;
     setPage(shell("Meus favoritos","Acompanhe os alertas públicos que você salvou.",rows.length
@@ -1647,7 +1648,19 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         navigate("#login");
         return;
       }
-      favoriteIds = localPreview && user()?.status === "active" ? new Set(await D.listFavoriteIds()) : new Set();
+      favoriteIds = new Set();
+      if (favoritesEnabled && user()?.status === "active") {
+        const owner = user().id;
+        try {
+          const ids = await D.listFavoriteIds();
+          if (ticket !== generation || user()?.id !== owner) return;
+          favoriteIds = new Set(ids);
+        } catch (error) {
+          if (ticket !== generation || user()?.id !== owner) return;
+          if (route === "favoritos") throw error;
+          console.warn("[BuscaPet][favoritos]", {code:error?.code});
+        }
+      }
       if(ticket!==generation)return;
       chrome(route === "map" ? "mapa" : route);
       if (localPreview && route === "admin") return await localAdminPage(id, detailId, ticket);
@@ -2130,12 +2143,14 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       if (action === "gallery-prev" || action === "gallery-next") {
         const track=target.closest(".bp-photo-gallery")?.querySelector(".bp-photo-track");
         if(track) track.scrollBy({left:(action==="gallery-next"?1:-1)*track.clientWidth,behavior:"smooth"});
-      } else if (action === "toggle-favorite" && localPreview) {
+      } else if (action === "toggle-favorite" && favoritesEnabled) {
         if(!user()){sessionStorage.setItem(returnKey,location.hash||"#home");navigate("#login");return;}
         if(target.disabled)return;
         target.disabled=true;
         try{
+          const owner = user().id;
           const saved=await D.setFavorite(target.dataset.id,!favoriteIds.has(target.dataset.id));
+          if (user()?.id !== owner) return;
           if(saved)favoriteIds.add(target.dataset.id);else favoriteIds.delete(target.dataset.id);
           message(saved?"Alerta salvo nos favoritos.":"Alerta removido dos favoritos.");
           if(routeInfo().route==="favoritos")void render();
