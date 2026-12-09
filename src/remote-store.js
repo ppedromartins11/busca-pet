@@ -572,6 +572,43 @@ export function createRemoteStore(client) {
       if (!rows?.length) problem("NOT_FOUND", "Compromisso não encontrado ou sem permissão.");
       return true;
     },
+    async listFavoriteIds() {
+      const {id} = await currentUser();
+      const ids = [];
+      const pageSize = 100;
+      for (let offset = 0; ; offset += pageSize) {
+        const rows = await checked(configured().from("favorites").select("occurrence_id")
+          .eq("owner_id", id).order("occurrence_id", {ascending:true}).range(offset, offset + pageSize - 1));
+        ids.push(...rows.map(row => row.occurrence_id));
+        if (rows.length < pageSize) break;
+      }
+      return [...new Set(ids)];
+    },
+    async listFavorites() {
+      const ids = await api.listFavoriteIds();
+      const rows = [];
+      for (let offset = 0; offset < ids.length; offset += 100) {
+        rows.push(...await checked(configured().from("public_occurrences")
+          .select(PUBLIC_OCCURRENCE_COLUMNS).in("id", ids.slice(offset, offset + 100))));
+      }
+      return rows.sort((a,b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id));
+    },
+    async setFavorite(occurrenceId, saved) {
+      const {id} = await currentUser();
+      const occurrence = requiredUuid(occurrenceId, "Ocorrência");
+      if (typeof saved !== "boolean") problem("VALIDATION", "Situação inválida.");
+      if (!saved) {
+        await checked(configured().from("favorites").delete().eq("owner_id", id).eq("occurrence_id", occurrence));
+        return false;
+      }
+      // No UPDATE grant: repeat inserts are safe only on the unique-key conflict.
+      try {
+        await checked(configured().from("favorites").insert({occurrence_id: occurrence}));
+      } catch (error) {
+        if (error.code !== "CONFLICT") throw error;
+      }
+      return true;
+    },
     async listPublicOccurrences(filters = {}) {
       let query = configured().from("public_occurrences").select(PUBLIC_OCCURRENCE_COLUMNS);
       if (filters.type) query = query.eq("type", choice(filters.type, ["lost", "found"], "Tipo"));
