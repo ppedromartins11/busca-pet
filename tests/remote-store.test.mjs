@@ -441,7 +441,7 @@ test("RPC administrativa ausente informa que a funcionalidade ainda não foi pub
   await assert.rejects(createRemoteStore(client).listAdminUsers(), { code: "NOT_PUBLISHED" });
 });
 
-test("private Storage upload is cleaned when photo metadata is rejected", async () => {
+test("private Storage upload never deletes objects when photo metadata is rejected", async () => {
   const { client, calls } = clientMock((call) => call.table === "occurrence_photos"
     ? { data: null, error: { code: "42501" } }
     : { data: null, error: null });
@@ -456,7 +456,7 @@ test("private Storage upload is cleaned when photo metadata is rejected", async 
   assert.equal(upload.options.upsert, false);
   assert.equal(metadata.payload.storage_path, upload.path);
   assert.equal(metadata.payload.uploaded_by, USER_ID);
-  assert.deepEqual(cleanup.paths, [upload.path]);
+  assert.equal(cleanup, undefined);
 });
 
 test("invalid photos fail before any remote upload", async () => {
@@ -534,3 +534,12 @@ test("reusing animal photos avoids paths already attached to the occurrence", as
   assert.equal(insert.payload.length, 1);
   assert.equal(insert.payload[0].storage_path, newPath);
 });
+
+for (const [method, table] of [["deletePetPhoto","pet_photos"],["deletePhoto","occurrence_photos"]]) {
+  test(method + " detaches metadata without deleting shared bytes", async () => {
+    const {client,calls}=clientMock(call=>({data:call.action==="delete"?[{id:PET_ID}]:{id:PET_ID,uploaded_by:USER_ID,storage_path:USER_ID+"/shared.png"},error:null}));
+    assert.equal(await createRemoteStore(client)[method](PET_ID),true);
+    assert.ok(calls.some(call=>call.table===table && call.action==="delete"));
+    assert.equal(calls.some(call=>call.kind==="remove"),false);
+  });
+}

@@ -810,8 +810,7 @@ export function createRemoteStore(client) {
           mime_type: file.type, byte_size: file.size,
         }).select(), "Fotografia");
       } catch (error) {
-        try { await checked(bucket.remove([path])); }
-        catch { throw new RemoteStoreError("PARTIAL", "A foto não foi associada e a limpeza do arquivo falhou.", { storagePath: path }); }
+        // Unassociated objects remain private for authorized maintenance.
         throw safeError(error);
       }
     },
@@ -828,8 +827,7 @@ export function createRemoteStore(client) {
       if (photo.uploaded_by !== id) problem("DENIED", "Somente quem enviou a foto pode excluí-la.");
       const removed = await checked(configured().from("pet_photos").delete().eq("id", photo.id).select("id"));
       if (!removed?.length) problem("NOT_FOUND", "Fotografia não encontrada ou sem permissão.");
-      try { await checked(configured().storage.from(BUCKET).remove([photo.storage_path])); }
-      catch { throw new RemoteStoreError("PARTIAL", "Metadados excluídos, mas o arquivo privado requer limpeza.", { storagePath: photo.storage_path }); }
+      // Detach metadata only: other records may reference the same object.
       return true;
     },
     async uploadOccurrencePhoto(occurrenceId, file) {
@@ -873,8 +871,7 @@ export function createRemoteStore(client) {
         };
         return await one(configured().from("occurrence_photos").insert(row).select(), "Fotografia");
       } catch (error) {
-        try { await checked(bucket.remove([path])); }
-        catch { throw new RemoteStoreError("PARTIAL", "A foto não foi associada e a limpeza do arquivo falhou.", { storagePath: path }); }
+        // Unassociated objects remain private for authorized maintenance.
         throw safeError(error);
       }
     },
@@ -893,8 +890,7 @@ export function createRemoteStore(client) {
       if (photo.uploaded_by !== id) problem("DENIED", "Somente quem enviou a foto pode excluí-la.");
       const removed = await checked(configured().from("occurrence_photos").delete().eq("id", photo.id).select("id"));
       if (!removed?.length) problem("NOT_FOUND", "Fotografia não encontrada ou sem permissão.");
-      try { await checked(configured().storage.from(BUCKET).remove([photo.storage_path])); }
-      catch { throw new RemoteStoreError("PARTIAL", "Metadados excluídos, mas o arquivo privado requer limpeza.", { storagePath: photo.storage_path }); }
+      // Detach metadata only: other records may reference the same object.
       return true;
     },
   };

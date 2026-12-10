@@ -55,18 +55,21 @@ async function main() {
     await denied(owner.client,"owner cannot physically delete shared file");
     await denied(stranger.client,"other account cannot delete shared file");
     await denied(anonymous,"anonymous cannot delete shared file");
+    const {createRemoteStore}=await import("../src/remote-store.js");
+    const store=createRemoteStore(owner.client);
+    const petPhoto=success(await owner.client.from("pet_photos").select("id").eq("pet_id",petId).single(),"pet photo id");
     const [detached] = await Promise.all([
-      owner.client.from("pet_photos").delete().eq("pet_id",petId).eq("storage_path",objectPath).select("id"),
+      store.deletePetPhoto(petPhoto.id),
       denied(owner.client,"concurrent physical deletion denied"),
     ]);
-    assert.equal(success(detached,"detach pet metadata").length,1);
+    assert.equal(detached,true);
     const refs = success(await service.from("occurrence_photos").select("id").eq("occurrence_id",occurrenceId).eq("storage_path",objectPath),"remaining shared reference");
     assert.equal(refs.length,1);
     await intact(owner.client,"file survives detach");
     // Positive control: after both references are removed, the local test
     // service can remove its own fixture through Storage, not SQL.
-    const removed = success(await owner.client.from("occurrence_photos").delete().eq("occurrence_id",occurrenceId).eq("storage_path",objectPath).select("id"),"detach occurrence");
-    assert.equal(removed.length,1);
+    const removed = await store.deletePhoto(refs[0].id);
+    assert.equal(removed,true);
     await denied(owner.client,"owner cannot delete unreferenced file");
     const deleted = success(await service.storage.from(bucket).remove([objectPath]),"service cleanup");
     assert.equal(deleted.length,1);
