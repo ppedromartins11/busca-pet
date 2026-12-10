@@ -205,11 +205,7 @@ function approximatePoint(input) {
     problem("VALIDATION", "Escolha uma região aproximada válida no mapa.");
   if (input?.consent !== true)
     problem("VALIDATION", "Confirme que deseja divulgar esta região aproximada.");
-  return {
-    approx_location: `POINT(${longitude.toFixed(2)} ${latitude.toFixed(2)})`,
-    radius_m: radius,
-    consented_at: new Date().toISOString(),
-  };
+  return { latitude: Math.round(latitude * 200) / 200, longitude: Math.round(longitude * 200) / 200 };
 }
 
 /** Browser-side operations use the publishable key and the current Auth session.
@@ -655,19 +651,12 @@ export function createRemoteStore(client) {
     async saveOccurrencePublicLocation(id, input) {
       await currentUser();
       const point = approximatePoint(input);
-      const occurrenceId = requiredUuid(id, "Ocorrência");
-      const row = {
-        occurrence_id: occurrenceId, ...point,
-        public_description: optionalText(input.description, "Referência da região", 200),
-      };
-      const existing = await api.getOccurrencePublicLocation(occurrenceId);
-      return existing
-        ? one(configured().from("occurrence_public_locations").update({
-          ...point, public_description: row.public_description,
-        })
-          .eq("occurrence_id", occurrenceId).select("occurrence_id,radius_m,public_description"), "Localização")
-        : one(configured().from("occurrence_public_locations").insert(row)
-          .select("occurrence_id,radius_m,public_description"), "Localização");
+      await checked(configured().rpc("save_occurrence_region_v2", {
+        p_occurrence: requiredUuid(id, "Ocorrência"),
+        p_lat: point.latitude, p_lon: point.longitude,
+        p_description: optionalText(input.description, "Referência da região", 200), p_consent: true,
+      }));
+      return true;
     },
     async deleteOccurrencePublicLocation(id) {
       await currentUser();
@@ -754,24 +743,20 @@ export function createRemoteStore(client) {
       await currentUser();
       return checked(configured().from("sightings").select().eq("occurrence_id", requiredUuid(occurrenceId, "Ocorrência")).order("observed_at", { ascending: false }));
     },
-    async createSighting(input) {
-      const { id } = await currentUser();
-      const row = await one(configured().from("sightings").insert({ ...cleanSighting(input), reporter_id: id }).select(), "Avistamento");
-      if (input.latitude != null || input.longitude != null) {
-        try { await api.addSightingCoordinates(row.id, input.latitude, input.longitude); }
-        catch (error) {
-          throw new RemoteStoreError("PARTIAL", "Avistamento registrado, mas a localização exata não foi salva.", { sightingId: row.id });
-        }
-      }
-      return row;
-    },
-    async saveSightingPublicLocation(id, input) {
+    async createSighting(input, region = null) {
       await currentUser();
-      const point = approximatePoint(input);
-      return one(configured().from("sighting_public_locations").insert({
-        sighting_id: requiredUuid(id, "Avistamento"), ...point,
-        public_description: requiredText(input.description, "Descrição pública da área", 2, 200),
-      }).select("sighting_id,approved_by_tutor,public_description"), "Localização do avistamento");
+      const data = cleanSighting(input);
+      if (input.latitude != null || input.longitude != null || input.behavior)
+        problem("VALIDATION", "Informe somente a região aproximada e a descrição.");
+      const point = region ? approximatePoint(region) : null;
+      const id = await checked(configured().rpc("create_sighting_v2", {
+        p_occurrence: data.occurrence_id, p_observed_at: data.observed_at,
+        p_area: data.area_description, p_description: data.description, p_direction: data.direction,
+        p_lat: point?.latitude ?? null, p_lon: point?.longitude ?? null,
+        p_region_description: region ? requiredText(region.description, "Descrição pública da área", 2, 200) : null,
+        p_consent: Boolean(region),
+      }));
+      return { id: requiredUuid(id, "Avistamento") };
     },
     async listSightingPublicLocations(sightingIds) {
       await currentUser();
@@ -783,34 +768,18 @@ export function createRemoteStore(client) {
         .in("sighting_id", ids));
     },
     async setSightingPublication(id, approved) {
-      await currentUser();
-      return one(configured().from("sighting_public_locations")
-        .update({ approved_by_tutor: approved === true })
-        .eq("sighting_id", requiredUuid(id, "Avistamento"))
-        .select("sighting_id,approved_by_tutor"), "Localização do avistamento");
+      return api.reviewSighting(id, "reviewed", approved);
     },
-    async addSightingCoordinates(id, latitude, longitude) {
-      await currentUser();
-      if (latitude == null || longitude == null || latitude === "" || longitude === "")
-        problem("VALIDATION", "Informe latitude e longitude.");
-      const lat = Number(latitude), lon = Number(longitude);
-      if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180)
-        problem("VALIDATION", "Coordenadas inválidas.");
-      await checked(configured().rpc("add_sighting_coordinates", {
-        p_sighting: requiredUuid(id, "Avistamento"), p_lat: lat, p_lon: lon,
-      }));
-      return true;
+    async approveSightingRegion(id) {
+      return api.reviewSighting(id, "reviewed", true);
     },
-    async getSightingCoordinates(id) {
+    async reviewSighting(id, status, publish = false) {
       await currentUser();
-      const rows = await checked(configured().rpc("sighting_coordinates", { p_sighting: requiredUuid(id, "Avistamento") }));
-      return rows?.[0] || null;
-    },
-    async reviewSighting(id, status) {
-      await currentUser();
-      await checked(configured().rpc("review_sighting", {
+      if (typeof publish !== "boolean" || (publish && status !== "reviewed"))
+        problem("VALIDATION", "Decisão inválida.");
+      await checked(configured().rpc("review_sighting_v2", {
         p_sighting: requiredUuid(id, "Avistamento"),
-        p_status: choice(status, ["reviewed", "rejected"], "Revisão"),
+        p_decision: choice(status, ["reviewed", "rejected"], "Revisão"), p_publish: publish,
       }));
       return true;
     },

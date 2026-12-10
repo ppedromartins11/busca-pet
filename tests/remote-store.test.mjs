@@ -196,25 +196,23 @@ test("occurrence creation uses V2 RPC and UPDATE requests only id, then owner RP
   assert.equal(calls.some((call) => call.kind === "query" && call.table === "occurrences" && call.columns === "*"), false);
 });
 
-test("status and exact coordinates use authorized RPC wrappers", async () => {
-  const { client, calls } = clientMock((call) => ({
-    data: call.table === "sightings" ? { id: PET_ID } : null, error: null,
-  }));
+test("sighting uses atomic RPC and transmits approximate region", async () => {
+  const { client, calls } = clientMock(call => ({data:call.name === "create_sighting_v2" ? PET_ID : null,error:null}));
   const store = createRemoteStore(client);
   await store.setOccurrenceStatus(OCCURRENCE_ID, "reunited");
-  await store.createSighting({
+  const row = await store.createSighting({
     occurrence_id: OCCURRENCE_ID, observed_at: "2026-10-20T20:00:00.000Z",
     area_description: "Centro", description: "Vi um animal parecido.",
-    latitude: -15.6, longitude: -56.1,
-  });
-  assert.deepEqual(calls.find((call) => call.name === "set_occurrence_status")?.params,
-    { p_occurrence: OCCURRENCE_ID, p_status: "reunited" });
-  const inserted = calls.find((call) => call.table === "sightings")?.payload;
-  assert.equal(inserted.reporter_id, USER_ID);
-  assert.equal("latitude" in inserted, false);
-  assert.equal("longitude" in inserted, false);
-  assert.deepEqual(calls.find((call) => call.name === "add_sighting_coordinates")?.params,
-    { p_sighting: PET_ID, p_lat: -15.6, p_lon: -56.1 });
+  }, {latitude:-15.6032,longitude:-56.1017,description:"Centro",consent:true});
+  assert.equal(row.id,PET_ID);
+  const rpc = calls.find(call=>call.name==="create_sighting_v2");
+  assert.equal(rpc.params.p_lat,-15.605);
+  assert.equal(rpc.params.p_lon,-56.1);
+  assert.equal(rpc.params.p_consent,true);
+  await store.approveSightingRegion(PET_ID);
+  assert.deepEqual(calls.find(call=>call.name==="review_sighting_v2").params,
+    {p_sighting:PET_ID,p_decision:"reviewed",p_publish:true});
+  assert.equal(calls.some(call=>call.table==="sightings" || call.name==="add_sighting_coordinates"),false);
 });
 
 test("dashboard administrativo usa somente o RPC agregado protegido", async () => {
@@ -476,11 +474,14 @@ test("private operations require an Auth user", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("empty coordinate input cannot silently become zero degrees", async () => {
+test("invalid coordinate and absent consent are rejected before RPC", async () => {
   const { client, calls } = clientMock();
-  await assert.rejects(createRemoteStore(client).addSightingCoordinates(PET_ID, "", -56),
-    { code: "VALIDATION" });
-  assert.equal(calls.some((call) => call.kind === "rpc"), false);
+  const store = createRemoteStore(client);
+  const input = {occurrence_id:OCCURRENCE_ID,observed_at:"2026-10-20T20:00:00.000Z",area_description:"Centro",description:"Vi um animal parecido."};
+  await assert.rejects(store.createSighting({...input,latitude:1,longitude:2}),{code:"VALIDATION"});
+  await assert.rejects(store.createSighting(input,{latitude:"",longitude:2,consent:true,description:"Centro"}),{code:"VALIDATION"});
+  await assert.rejects(store.createSighting(input,{latitude:1,longitude:2,consent:false,description:"Centro"}),{code:"VALIDATION"});
+  assert.equal(calls.some(call=>call.kind==="rpc"),false);
 });
 
 test("sighting rejects a future observation before it reaches Supabase", async () => {
