@@ -5,7 +5,7 @@ const url = process.env.SUPABASE_URL, anon = process.env.SUPABASE_ANON_KEY, serv
 if (!/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(url || "") || !anon || !serviceKey) throw Error("Use somente Supabase local.");
 const opts = {auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}};
 const service = createClient(url,serviceKey,opts), guest = createClient(url,anon,opts);
-const users=[], pets=[], occurrences=[];
+const users=[], pets=[], occurrences=[], objects=[];
 function checked(r) {if(r.error) throw Error(r.error.message);return r.data;}
 async function main(){
   const {createRemoteStore}=await import("../src/remote-store.js");
@@ -44,6 +44,18 @@ async function main(){
     assert.equal((await owner.store.updateOccurrence(lost.id,{description:"Descrição atualizada do animal."})).description,"Descrição atualizada do animal.");
     await assert.rejects(owner.store.updateOccurrence(lost.id,{pet_id:null}),{code:"VALIDATION"});
     await assert.rejects(viewer.store.updateOccurrence(lost.id,{description:"Tentativa de alterar o alerta."}));
+    // Complete journey through the same adapter used by the connected UI.
+    const image=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=","base64");
+    const photo=await owner.store.uploadPetPhoto(pet.id,new Blob([image],{type:"image/png"}));
+    objects.push(photo.storage_path);
+    await owner.store.reusePetPhotosForOccurrence(pet.id,lost.id);
+    assert.equal((await viewer.store.listPhotos(lost.id))[0].storage_path,photo.storage_path);
+    await owner.store.deletePetPhoto(photo.id);
+    assert.equal((await viewer.store.listPhotos(lost.id)).length,1);
+    const downloaded=checked(await viewer.client.storage.from("pet-media").download(photo.storage_path));
+    assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()),image);
+    await viewer.store.setFavorite(lost.id,true);
+    assert.ok((await viewer.store.listFavoriteIds()).includes(lost.id));
     const input={occurrence_id:lost.id,observed_at:base.last_seen_at,area_description:"Centro",description:"Vi um animal perto da praça."};
     const region={latitude:-20.4612,longitude:-54.6123,description:"Praça central",consent:true};
     await owner.store.saveOccurrencePublicLocation(lost.id,region);
@@ -62,14 +74,17 @@ async function main(){
     await assert.rejects(owner.store.approveSightingRegion(withoutRegion.id));
     assert.equal((await owner.store.listSightings(lost.id)).find(row=>row.id===withoutRegion.id).status,"pending");
     await owner.store.reviewSighting(withoutRegion.id,"rejected");
+    await viewer.store.setFavorite(lost.id,false);
+    assert.ok(!(await viewer.store.listFavoriteIds()).includes(lost.id));
     await owner.store.setOccurrenceStatus(lost.id,"closed");
     await assert.rejects(viewer.store.createSighting(input,region));
     await owner.store.setOccurrenceStatus(found.id,"closed");
     assert.equal(await viewer.store.getOccurrenceContact(found.id),null);
-    console.log("PASS: V2 lost/found, public snapshot, contact consent, anonymous denial, owner isolation and editing.");
+    console.log("PASS: V2 integrated journey: pet, alert, shared photo, favorites, sightings, consent, ownership and closure.");
   } finally {
     for(const id of occurrences) checked(await service.from("occurrences").delete().eq("id",id));
     for(const id of pets) checked(await service.from("pets").delete().eq("id",id));
+    for(const path of objects) checked(await service.storage.from("pet-media").remove([path]));
     for(const id of users) checked(await service.auth.admin.deleteUser(id));
   }
 }
