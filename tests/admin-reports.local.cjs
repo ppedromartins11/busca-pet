@@ -149,6 +149,12 @@ function runLocalSql(sql) {
     await context.route("https://**", (route) => route.abort());
     const page = await context.newPage();
     const errors = [];
+    page.on("response", (response) => {
+      if (response.status() >= 400) {
+        const endpoint = new URL(response.url());
+        console.error(`[browser HTTP] ${response.request().method()} ${endpoint.origin}${endpoint.pathname} -> ${response.status()}`);
+      }
+    });
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (entry) => { if (entry.type() === "error") errors.push(entry.text()); });
     page.on("dialog", (dialog) => dialog.accept());
