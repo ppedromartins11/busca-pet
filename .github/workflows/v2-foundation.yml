@@ -112,6 +112,33 @@ jobs:
           npm exec -- supabase status -o env > "$envfile"
           source "$envfile"
           SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" node tests/v2-occurrences.local.cjs
+      - name: Instalar Chromium para testes de moderação
+        run: npm exec -- playwright-core install --with-deps chromium
+      - name: Homologar moderação, denúncias e concorrência no Supabase local
+        run: |
+          set -euo pipefail
+          envfile="$(mktemp)"
+          logfile="$(mktemp)"
+          vite_pid=""
+          cleanup() {
+            if [ -n "$vite_pid" ]; then kill "$vite_pid" 2>/dev/null || true; fi
+            rm -f "$envfile" "$logfile"
+          }
+          trap cleanup EXIT
+          npm exec -- supabase status -o env > "$envfile"
+          source "$envfile"
+          export SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+          export BASE_URL="http://127.0.0.1:5177"
+          VITE_SUPABASE_URL="$API_URL" VITE_SUPABASE_PUBLISHABLE_KEY="$ANON_KEY" ./node_modules/.bin/vite --host 127.0.0.1 --port 5177 --strictPort > "$logfile" 2>&1 &
+          vite_pid=$!
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent "$BASE_URL" > /dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent "$BASE_URL" > /dev/null
+          npm run test:browser:admin-moderation:local
+          npm run test:browser:admin-reports:local
+          npm run test:browser:admin-reports:concurrency:local
       - name: Guardar migrations V2 validadas
         uses: actions/upload-artifact@v4
         with:
