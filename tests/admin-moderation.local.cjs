@@ -48,7 +48,10 @@ async function removeAuditRows(occurrenceId) {
   const sqlFile = path.join(os.tmpdir(), `buscapet-moderation-cleanup-${randomUUID()}.sql`);
   fs.writeFileSync(sqlFile, sql, { flag: "wx" });
   try {
-    execFileSync("cmd.exe", ["/d", "/s", "/c", `npx.cmd supabase db query --local --file ${sqlFile}`], {
+    execFileSync(process.platform === "win32" ? "cmd.exe" : "npx",
+      process.platform === "win32"
+        ? ["/d", "/s", "/c", `npx.cmd supabase db query --local --file "${sqlFile}"`]
+        : ["supabase", "db", "query", "--local", "--file", sqlFile], {
       cwd: process.cwd(), encoding: "utf8", windowsHide: true, stdio: "pipe",
     });
   } finally {
