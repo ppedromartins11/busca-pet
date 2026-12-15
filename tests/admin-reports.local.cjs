@@ -149,10 +149,18 @@ function runLocalSql(sql) {
     await context.route("https://**", (route) => route.abort());
     const page = await context.newPage();
     const errors = [];
+    const responseDiagnostics = [];
     page.on("response", (response) => {
       if (response.status() >= 400) {
         const endpoint = new URL(response.url());
-        console.error(`[browser HTTP] ${response.request().method()} ${endpoint.origin}${endpoint.pathname} -> ${response.status()}`);
+        const phase = new URL(page.url()).hash.split("/")[0];
+        console.error(`[browser HTTP] ${response.request().method()} ${endpoint.origin}${endpoint.pathname} -> ${response.status()} (route: ${phase})`);
+        if (endpoint.pathname === "/auth/v1/user") {
+          responseDiagnostics.push(response.json().then((body) => {
+            const code = body.error_code || body.code;
+            console.error("[auth diagnostic] code:", typeof code === "string" && /^[a-z0-9_]{1,80}$/i.test(code) ? code : "unavailable");
+          }).catch(() => console.error("[auth diagnostic] response not readable")));
+        }
       }
     });
     page.on("pageerror", (error) => errors.push(error.message));
@@ -258,6 +266,7 @@ function runLocalSql(sql) {
     assert.equal(statusCheck.data.visibility, "public", "a report decision must not hide the occurrence automatically");
     const publicFeed = await anonymous.from("occurrences").select("id").eq("id", occurrenceId);
     assert.equal(publicFeed.data.length, 1, "the public feed remains available after report resolution");
+    await Promise.all(responseDiagnostics);
     assert.deepEqual(errors, []);
 
     console.log(JSON.stringify({
