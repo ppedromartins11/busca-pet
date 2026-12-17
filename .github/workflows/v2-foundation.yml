@@ -57,7 +57,8 @@ jobs:
           test "${#files[@]}" -eq 1
           test "${files[0]}" = "supabase/migrations/20261208204606_v2_contract_hardening.sql"
       - name: Iniciar ambiente isolado
-        run: npm exec -- supabase start
+        # Studio e analytics não são usados por nenhuma suíte deste job.
+        run: npm exec -- supabase start --exclude studio,postgres-meta,logflare,vector
       - name: Reaplicar migrations sem seed
         run: npm exec -- supabase db reset --local --no-seed
       - name: Executar testes SQL
