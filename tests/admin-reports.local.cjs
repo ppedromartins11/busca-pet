@@ -191,13 +191,34 @@ function runLocalSql(sql) {
     assert.equal(commonCounts.error?.code, "42501");
 
     await page.goto(`${base}/#minha-conta`, { waitUntil: "domcontentloaded" });
-    await page.locator('[data-action="logout"]').click();
+    const logoutEndpoint = /\/auth\/v1\/logout(?:\?|$)/;
+    let releaseLogout;
+    const resumeLogout = new Promise((resolve) => { releaseLogout = resolve; });
+    await page.route(logoutEndpoint, async (route) => {
+      if (route.request().method() === "POST") await resumeLogout;
+      await route.continue();
+    });
+    const logoutButton = page.locator('[data-action="logout"]');
+    try {
+      await Promise.all([
+        page.waitForRequest(
+          (request) => request.method() === "POST" && logoutEndpoint.test(request.url()),
+          { timeout: 10_000 },
+        ),
+        logoutButton.click(),
+      ]);
+      assert.match(page.url(), /#minha-conta$/, "login must wait for logout");
+      assert.equal(await page.locator("#real-login").count(), 0);
+      assert.equal(await logoutButton.isDisabled(), true);
+    } finally { releaseLogout(); }
+    await page.waitForURL(/#login$/);
     await page.waitForFunction(() => window.BPAuth.getSession() === null);
-    await page.goto(`${base}/#login`, { waitUntil: "domcontentloaded" });
+    await page.unroute(logoutEndpoint);
     await page.locator('#real-login [name="email"]').fill(moderatorA.email);
     await page.locator('#real-login [name="password"]').fill(moderatorA.password);
     await page.locator('#real-login button[type="submit"]').click();
     await page.waitForURL(/#painel-tutor$/);
+    assert.equal(await page.evaluate(() => window.BPAuth.getSession()?.userId), moderatorA.id);
     await page.goto(`${base}/#admin/moderacao`, { waitUntil: "domcontentloaded" });
     await page.getByRole("heading", { name: "Central de moderação" }).waitFor();
     await page.getByText("Denúncias abertas", { exact: true }).waitFor();
