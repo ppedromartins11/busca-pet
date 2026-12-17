@@ -2304,14 +2304,16 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         target.setAttribute("aria-label", `${show ? "Ocultar" : "Mostrar"} senha`);
         target.setAttribute("aria-pressed", String(show));
       } else if (action === "logout") {
-        routeDrafts.clear(); returningPet = null;
-        const previousRoute = location.hash || "#home";
-        navigate("#login");
-        try { await A.signOut(); }
-        catch (error) { navigate(previousRoute); throw error; }
-        message("");
-        notice = "Sessão encerrada.";
-        void render();
+        if (target.disabled) return;
+        target.disabled = true;
+        try {
+          await A.signOut();
+          routeDrafts.clear(); returningPet = null;
+          sessionStorage.removeItem(returnKey);
+          message("");
+          notice = "Sessão encerrada.";
+          navigate("#login");
+        } finally { target.disabled = false; }
       } else if (action === "clear-local-preview" && localPreview) {
         confirmDialog("Apagar dados locais?", "Animais, alertas, avistamentos, denúncias, decisões administrativas, fotos e rascunhos locais serão excluídos deste navegador. Esta ação não pode ser desfeita.", "confirm-clear-local-preview", "local");
       } else if (action === "confirm-clear-local-preview" && localPreview) {
