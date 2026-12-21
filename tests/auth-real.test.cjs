@@ -202,3 +202,20 @@ test("conta suspensa não mantém sessão de interface", async () => {
   await assert.rejects(A.signIn("pessoa@example.com", "senha válida"), { code: "ACCOUNT_SUSPENDED" });
   assert.equal(A.getSession(), null);
 });
+
+test("exclusão exige confirmação e senha; falha no servidor preserva a sessão", async () => {
+  const app = boot({ initialSession: true });
+  await app.A.ready;
+  const deletions = () => app.calls.filter(([kind, name]) => kind === "rpc" && name === "delete_my_account_v2").length;
+  await assert.rejects(app.A.deleteAccount("senha válida", false), { code: "CONFIRMATION_REQUIRED" });
+  await assert.rejects(app.A.deleteAccount("outra senha", true), { code: "INVALID_CREDENTIALS" });
+  assert.equal(deletions(), 0);
+  const rpc = app.client.rpc;
+  app.client.rpc = async (...args) => { await rpc(...args); return { data: null, error: { code: "55000" } }; };
+  await assert.rejects(app.A.deleteAccount("senha válida", true), /Contas de moderação/);
+  assert.equal(deletions(), 1);
+  assert.ok(app.A.getSession());
+  app.client.rpc = rpc;
+  assert.equal((await app.A.deleteAccount("senha válida", true)).deleted, true);
+  assert.equal(app.A.getSession(), null);
+});

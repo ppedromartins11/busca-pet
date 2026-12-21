@@ -5,7 +5,7 @@ import { localServices, mapUrl, nearbyMapUrl, findNearbyServices } from "./nearb
 import { drawPoster } from "./pet-poster.js";
 import { createAlertPhotoLoader } from "./alert-photo-loader.js";
 import { renderHeaderNavigation, closeDesktopMenus, handleDesktopMenuClick } from "./header-navigation.js";
-import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, renderAlertCard } from "./account-views.js";
+import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlertCard } from "./account-views.js";
 
 (() => {
   "use strict";
@@ -1595,21 +1595,11 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       if (status) status.textContent += " Selecione novamente a região no mapa para continuar.";
     }
   }
-  function renderAccount() {
-    const current = user();
-
-    setPage(shell("Minha conta", "Dados da sua Conta BuscaPet.", `<dl class="account-details"><div><dt>Nome</dt><dd>${esc(current.name)}</dd></div><div><dt>E-mail</dt><dd>${esc(current.email)}</dd></div><div><dt>Situação</dt><dd>${current.status === "suspended" ? "Suspensa" : "Ativa"}</dd></div><div><dt>Tipo de conta</dt><dd>Conta BuscaPet</dd></div></dl><div class="actions"><a class="btn secondary" href="#esqueci-senha">Trocar senha por e-mail</a><button class="btn secondary" data-action="logout">Sair</button></div><p class="hint">As permissões são verificadas no servidor.</p>`, true), "Minha conta");
-  }
   async function account(ticket) {
-    if(localPreview) {
-      const profile=await D.getOwnPersonalProfile();
-      if(ticket!==generation)return;
-      setPage(shell("Minha conta","Gerencie seu perfil e seus dados neste navegador.",localAccountMarkup(user(),profile,{esc,icon}),true),"Minha conta");
-      return;
-    }
-    renderAccount();
-    const current = user();
-    document.querySelector("#real-screen .account-details")?.insertAdjacentHTML("afterend", `<form class="form" id="real-account-form"><label>Nome de exibição<input class="control" name="full_name" value="${esc(current.name)}" minlength="2" maxlength="80" required></label><p class="form-error" role="alert"></p><button class="btn secondary" type="submit">Salvar nome</button></form>`);
+    const profile = await D.getOwnPersonalProfile();
+    if (ticket !== generation) return;
+    setPage(shell("Minha conta", localPreview ? "Gerencie seu perfil e seus dados neste navegador." : "Gerencie seu perfil e seus dados.",
+      accountMarkup(user(), profile, { esc, icon, local: localPreview }), true), "Minha conta");
   }
   async function favorites(ticket) {
     if(!favoritesEnabled)return unavailable("Favoritos indisponíveis");
@@ -1921,7 +1911,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     event.preventDefault();
     if (!form.reportValidity()) return;
     await busy(form, async () => {
-      if (form.id === "real-local-profile-form" && localPreview) {
+      if (form.id === "real-local-profile-form") {
         const patch={name:formValue(form,"name"),phone:formValue(form,"phone"),contactPreference:formValue(form,"contactPreference")};
         const owner=user()?.id;
         const file=form.elements.avatar?.files?.[0];
@@ -1929,18 +1919,16 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         else if(form.elements.removeAvatar?.checked)patch.avatar="";
         if(user()?.id!==owner || !form.isConnected)throw Error("A sessão ou página foi alterada. Tente novamente.");
         await D.saveOwnPersonalProfile(patch);
+        if(!localPreview)await A.refresh();
         message("Perfil atualizado.");
         void render();
-      } else if (form.id === "real-delete-local-account" && localPreview) {
-        if(!window.confirm("Excluir definitivamente sua conta e seus registros deste dispositivo?"))return;
-        const result=await D.deleteOwnAccount(String(new FormData(form).get("password")||""),form.elements.confirmDelete?.checked===true);
-        notice=result.pending ? "Conta excluída. Algumas fotos locais serão limpas na próxima visita." : "Conta excluída deste dispositivo.";
+      } else if (form.id === "real-delete-local-account") {
+        if(!window.confirm(localPreview ? "Excluir definitivamente sua conta e seus registros deste dispositivo?" : "Excluir definitivamente sua conta e seus registros?"))return;
+        const removeAccount=localPreview ? D.deleteOwnAccount : A.deleteAccount;
+        const result=await removeAccount(String(new FormData(form).get("password")||""),form.elements.confirmDelete?.checked===true);
+        sessionStorage.removeItem(returnKey);
+        notice=!localPreview ? "Conta excluída." : result.pending ? "Conta excluída. Algumas fotos locais serão limpas na próxima visita." : "Conta excluída deste dispositivo.";
         navigate("#login");
-      } else if (form.id === "real-account-form") {
-        await D.updateProfile({ full_name: formValue(form, "full_name") });
-        await A.refresh();
-        message("Dados da conta atualizados.");
-        void render();
       } else if (form.id === "real-login") {
         await A.signIn(formValue(form, "email"), formValue(form, "password"));
         message("Entrada realizada.");

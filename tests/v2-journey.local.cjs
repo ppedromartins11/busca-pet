@@ -15,6 +15,7 @@ const executablePath = process.env.CHROME_PATH;
 const service = createClient(url, serviceKey, { auth: { persistSession: false } });
 const asset = (name) => path.join(__dirname, "..", "assets", name);
 const emails = [];
+const owners = new Set();
 
 async function openAccount(browser, name, viewport) {
   const context = await browser.newContext({ viewport });
@@ -51,6 +52,7 @@ async function confirmEmail(email) {
   assert.ifError(error);
   const user = data.users.find((candidate) => candidate.email === email);
   assert.ok(user && !user.email_confirmed_at, "a conta nasce sem e-mail confirmado");
+  owners.add(user.id);
   assert.ifError((await service.auth.admin.updateUserById(user.id, { email_confirm: true })).error);
 }
 const go = (page, hash) => page.goto(`${base}/#${hash}`);
@@ -187,8 +189,71 @@ async function publishLost(page, petId, { region, contact = "" }) {
     await go(tutor.page, `animal/${petId}`);
     await tutor.page.locator("#pet-photo-gallery img").waitFor();
 
+    // Perfil privado com recorte 256 × 256 persistido no servidor.
+    await go(helper.page, "minha-conta");
+    const profile = helper.page.locator("#real-local-profile-form");
+    await profile.locator('[name="name"]').fill("Vizinho Atualizado");
+    await profile.locator('[name="phone"]').fill("(67) 98888-1234");
+    await profile.locator('[name="contactPreference"]').selectOption("whatsapp");
+    await profile.locator('[name="avatar"]').setInputFiles(asset("hex.png"));
+    await profile.getByRole("button", { name: "Salvar perfil" }).click();
+    await helper.page.locator(".bp-avatar img").waitFor();
+    await helper.page.reload();
+    const avatar = helper.page.locator(".bp-avatar img");
+    await avatar.waitFor();
+    assert.deepEqual(await avatar.evaluate(async (image) => { await image.decode(); return [image.naturalWidth, image.naturalHeight]; }), [256, 256]);
+    assert.equal(await helper.page.locator(".bp-profile-heading h2").innerText(), "Vizinho Atualizado");
+    assert.equal(await profile.locator('[name="phone"]').inputValue(), "67988881234");
+    for (const width of [320, 390, 768, 1440]) {
+      await helper.page.setViewportSize({ width, height: 900 });
+      await noOverflow(helper.page, `minha conta em ${width}px`);
+    }
+    await profile.locator('[name="removeAvatar"]').check();
+    await profile.getByRole("button", { name: "Salvar perfil" }).click();
+    await helper.page.locator(".bp-avatar svg").waitFor();
+    await go(tutor.page, "minha-conta");
+    assert.doesNotMatch(await tutor.page.locator("#real-screen").innerText(), /Vizinho|98888/);
+
+    // Exclusão individual: senha errada preserva tudo; a correta remove só a própria conta.
+    const remove = tutor.page.locator("#real-delete-local-account");
+    await remove.locator('[name="password"]').fill("senha-errada");
+    await remove.locator('[name="confirmDelete"]').check();
+    await remove.getByRole("button", { name: "Excluir minha conta" }).click();
+    await tutor.page.getByText("Senha incorreta.", { exact: true }).waitFor();
+    const before = await service.from("profiles").select("id,full_name").in("full_name", ["Tutora Integrada", "Vizinho Atualizado"]);
+    assert.ifError(before.error);
+    assert.equal(before.data.length, 2);
+    const tutorId = before.data.find((row) => row.full_name === "Tutora Integrada").id;
+    const accessToken = await tutor.page.evaluate(() => Object.keys(localStorage)
+      .filter((key) => /^sb-.*-auth-token$/.test(key)).map((key) => JSON.parse(localStorage.getItem(key)).access_token)[0]);
+    assert.ok(accessToken);
+    await remove.locator('[name="password"]').fill(tutor.password);
+    await remove.getByRole("button", { name: "Excluir minha conta" }).click();
+    await tutor.page.getByRole("heading", { name: "Entre no BuscaPet" }).waitFor();
+    await tutor.page.getByText("Conta excluída.", { exact: true }).waitFor();
+    assert.equal(await tutor.page.evaluate(() => Object.keys(localStorage).some((key) => /^sb-.*-auth-token$/.test(key))), false);
+    for (const [table, column] of [["profiles", "id"], ["pets", "owner_id"], ["occurrences", "reporter_id"], ["occurrence_photos", "uploaded_by"], ["pet_photos", "uploaded_by"]]) {
+      const rows = await service.from(table).select("*", { count: "exact", head: true }).eq(column, tutorId);
+      assert.ifError(rows.error);
+      assert.equal(rows.count, 0, `${table} não mantém dados da conta excluída`);
+    }
+    const residual = createClient(url, process.env.SUPABASE_ANON_KEY, {
+      auth: { persistSession: false }, global: { headers: { Authorization: `Bearer ${accessToken}` } },
+    });
+    assert.ok((await residual.from("pets").insert({ name: "Residual", species: "dog" })).error, "token residual não grava dados");
+    assert.ok((await residual.storage.from("pet-media").upload(`${tutorId}/${randomUUID()}.png`, Buffer.from("x"), { contentType: "image/png" })).error,
+      "token residual não envia fotos");
+    await tutor.page.locator('#real-login [name="email"]').fill(tutor.email);
+    await tutor.page.locator('#real-login [name="password"]').fill(tutor.password);
+    await tutor.page.locator('#real-login button[type="submit"]').click();
+    await tutor.page.getByText("E-mail ou senha inválidos.", { exact: true }).waitFor();
+    await go(helper.page, "favoritos");
+    await helper.page.getByRole("heading", { name: "Nenhum favorito" }).waitFor();
+    await go(helper.page, "minha-conta");
+    await helper.page.getByRole("heading", { name: "Vizinho Atualizado" }).waitFor();
+
     for (const account of [tutor, helper]) assert.deepEqual(account.errors, [], account.name);
-    console.log("PASS: cadastro, animal, foto compartilhada, alertas, busca, favorito, avistamento, mapa, contato consentido, edição e revogação.");
+    console.log("PASS: cadastro, animal, foto compartilhada, alertas, busca, favorito, avistamento, mapa, contato consentido, edição, revogação, perfil 256 × 256 e exclusão individual.");
   } catch (error) {
     for (const context of browser.contexts()) for (const page of context.pages())
       console.error(`[${page.url()}]`, (await page.locator("body").innerText().catch(() => "")).slice(0, 1200));
@@ -196,11 +261,11 @@ async function publishLost(page, petId, { region, contact = "" }) {
   } finally {
     await browser.close();
     const { data } = await service.auth.admin.listUsers({ perPage: 1000 });
-    for (const user of data?.users || []) {
-      if (!emails.includes(user.email)) continue;
-      const files = (await service.storage.from("pet-media").list(user.id)).data || [];
-      if (files.length) await service.storage.from("pet-media").remove(files.map((file) => `${user.id}/${file.name}`));
-      await service.auth.admin.deleteUser(user.id);
+    for (const user of data?.users || []) if (emails.includes(user.email)) await service.auth.admin.deleteUser(user.id);
+    // Os arquivos ficam órfãos por projeto; só a chave de serviço os remove.
+    for (const owner of owners) {
+      const files = (await service.storage.from("pet-media").list(owner)).data || [];
+      if (files.length) await service.storage.from("pet-media").remove(files.map((file) => `${owner}/${file.name}`));
     }
   }
 })().catch((error) => { console.error(error); process.exitCode = 1; });

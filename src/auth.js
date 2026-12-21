@@ -256,6 +256,36 @@
       unwrap(await supabase.auth.signOut(), "Não foi possível encerrar a sessão.");
       setEmpty();
     }
+    async function deleteAccount(password, confirmed) {
+      await ready;
+      if (!currentUser) throw authError("SESSION_REQUIRED", "Entre para continuar.");
+      if (confirmed !== true) throw authError("CONFIRMATION_REQUIRED", "Confirme a exclusão definitiva.");
+      const { id, email } = currentUser;
+      authEpoch += 1;
+      explicitAuthOperation = true;
+      try {
+        // O servidor só aceita a exclusão logo após uma nova entrada com senha.
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password: String(password || "") });
+        if (error) {
+          if (error.status === 429 || /rate_limit/.test(error.code || ""))
+            throw authError("RATE_LIMIT", "Muitas tentativas. Aguarde antes de tentar novamente.");
+          if (error.code === "invalid_credentials" || error.code === "validation_failed")
+            throw authError("INVALID_CREDENTIALS", "Senha incorreta.");
+          throw authError("AUTH_UNAVAILABLE", "Não foi possível confirmar sua senha agora. Tente novamente.");
+        }
+        if (data.user?.id !== id) throw authError("SESSION_INVALID", "A sessão foi alterada. Entre novamente.");
+        const { error: deletionError } = await supabase.rpc("delete_my_account_v2", { p_confirm: true });
+        if (deletionError) throw authError(deletionError.code || "DELETE_ERROR", deletionError.code === "55000"
+          ? "Contas de moderação não podem ser excluídas por aqui."
+          : "Não foi possível excluir a conta. Nenhum dado foi removido.");
+        // A identidade já não existe no servidor: basta descartar os tokens locais.
+        await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+        setEmpty(false, "signed-out");
+        return { deleted: true };
+      } finally {
+        explicitAuthOperation = false;
+      }
+    }
     async function requestPasswordReset(email) {
       let cleanEmail;
       try { cleanEmail = V.email(email); } catch (error) { throw authError("INVALID_EMAIL", error.message); }
@@ -346,7 +376,7 @@
         return () => listeners.delete(callback);
       },
       PUBLIC_ROLES: [...PUBLIC_ROLES],
-      signIn, signUp, signOut, requestPasswordReset, updatePassword,
+      signIn, signUp, signOut, deleteAccount, requestPasswordReset, updatePassword,
       getSession, getUser, getCurrentUser: getUser, getRoles, getActiveRole,
       hasRole, hasAnyRole, requireSession, requireRole, setActiveRole,
       addRole, updateEmail, resendVerification, refresh,

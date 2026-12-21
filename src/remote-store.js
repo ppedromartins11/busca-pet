@@ -267,6 +267,31 @@ export function createRemoteStore(client) {
       if (!Object.keys(changes).length) problem("VALIDATION", "Nenhuma alteração informada.");
       return one(configured().from("profiles").update(changes).eq("id", id).select(), "Perfil");
     },
+    async getOwnPersonalProfile() {
+      const { id } = await currentUser();
+      const [profile, personal, roles] = await Promise.all([
+        api.getProfile(),
+        checked(configured().from("personal_profiles").select("phone,contact_preference,avatar").eq("owner_id", id).maybeSingle()),
+        api.listMyRoles(),
+      ]);
+      return {
+        name: profile.full_name, phone: personal?.phone || "",
+        contactPreference: personal?.contact_preference || "none", avatar: personal?.avatar || "",
+        canDelete: !roles.some(({ role }) => ["moderador", "administrador"].includes(role)),
+      };
+    },
+    async saveOwnPersonalProfile(input) {
+      const { id } = await currentUser();
+      const previous = await api.getOwnPersonalProfile();
+      let patch;
+      try { patch = window.BPAccountDomain.normalizeProfile(input, previous); }
+      catch (error) { problem("VALIDATION", error.message); }
+      await one(configured().from("personal_profiles").upsert({
+        phone: patch.phone || null, contact_preference: patch.contactPreference, avatar: patch.avatar || null,
+      }, { onConflict: "owner_id" }).select("owner_id"), "Perfil");
+      if (patch.name !== previous.name) await api.updateProfile({ full_name: patch.name });
+      return patch;
+    },
     async listMyRoles() {
       const { id } = await currentUser();
       return checked(configured().from("user_roles").select("role,granted_at").eq("user_id", id));
