@@ -234,9 +234,12 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     if (dialog?.open && dialog.getAttribute("aria-labelledby") === "legal-dialog-title" && history.state?.bpLegal) history.back();
     else dialog?.close();
   }
+  // Uma troca de hash já agendada não pode renderizar a mesma tela duas vezes:
+  // a segunda passagem apagaria o aviso exibido e o que o usuário digitou.
+  let pendingHash = "";
   function navigate(hash) {
-    if (location.hash === hash) void render();
-    else location.hash = hash;
+    if (location.hash !== hash) { pendingHash = hash; location.hash = hash; }
+    else if (pendingHash !== hash) void render();
   }
   function mount() {
     document.body.classList.add("bp-real-app");
@@ -1620,6 +1623,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     setPage(shell(content[0], content[1], '<a class="btn secondary" href="#home">Voltar</a>', true), content[0]);
   }
   async function render() {
+    pendingHash = "";
     const hash = currentHash(), owner = user()?.id || "guest";
     if (renderedOwner && renderedOwner !== owner) { routeDrafts.clear(); returningPet = null; }
     else rememberScreen();
