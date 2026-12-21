@@ -1,5 +1,15 @@
 # Arquitetura do BuscaPet — estado publicado em 24/11/2026
 
+## Modo conectado da V2 (21/12/2026, não publicado)
+
+`src/auth.js` e `src/remote-store.js` implementam os mesmos contratos do modo local sobre o Supabase. Decisões que orientam a manutenção:
+
+- **Autorização no banco.** Tabelas públicas têm RLS. Operações com várias etapas usam funções `security definer` em `buscapet_private`, expostas por funções `security invoker` em `public`, com permissão concedida somente a contas autenticadas.
+- **Fotos compartilhadas.** O mesmo objeto pode ilustrar o animal e vários alertas. Por isso, o navegador só desfaz vínculos; uma política restritiva bloqueia a exclusão física.
+- **Contato consentido.** O telefone fica no schema privado. O responsável pode corrigir ou revogar, e a revogação apaga o número.
+- **Exclusão individual.** O banco exige senha confirmada nos últimos cinco minutos, conforme o token assinado, e remove a identidade e os dados na mesma transação. O Storage fica fora dela.
+- **Manutenção.** Um gatilho em cada tabela permite suspender gravações sem publicar outra versão.
+
 ## Revisão incremental de 30/11/2026
 
 `local-account-domain.js` concentra regras de perfil, favoritos e remoção de vínculos, sem acessar DOM ou armazenamento. `account-views.js` apresenta perfil, recompensa e cartões; `alert-photo-loader.js` gerencia carregamento de capas e observadores de navegação. A camada `local-preview.js` continua responsável pela persistência e sessão. `real-app.js` integra os módulos e eventos. A separação é incremental, não uma reescrita total; ainda há módulos legados e dependências globais.

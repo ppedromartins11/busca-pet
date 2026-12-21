@@ -1,5 +1,22 @@
 # Testes do BuscaPet — entrega do Projeto Integrador II
 
+## Suítes vigentes — V2 (21/12/2026)
+
+As evidências de cada commit são as execuções da CI na branch `desenvolvimento-v2`. As seções seguintes são históricas.
+
+| Suíte | O que comprova |
+|---|---|
+| `npm test` | Regras puras, adaptadores e autenticação com dublês |
+| `tests/presentation-homologation.browser.cjs`, `tests/modern-preview*.browser.cjs` | Demonstração local: seis requisitos acadêmicos, jornadas, moderação e larguras de 320 a 1440 px |
+| `supabase/tests/*.test.sql` | Migrations, privilégios, RLS, RPCs e modo de manutenção (pgTAP) |
+| `tests/v2-auth.local.cjs` | Cadastro, confirmação por e-mail, login e recuperação |
+| `tests/v2-photos.local.cjs`, `tests/v2-storage-hardening.local.cjs` | Fotos compartilhadas, capa, limite, isolamento e bloqueio de exclusão física |
+| `tests/v2-occurrences.local.cjs`, `tests/v2-favorites.local.cjs`, `tests/v2-tutor-care.local.cjs` | Alertas, contato consentido, favoritos, carteirinha e agenda |
+| `tests/v2-journey.local.cjs` | Jornada conectada no navegador com duas contas, do cadastro à exclusão individual |
+| `tests/admin-moderation.local.cjs`, `tests/admin-reports*.local.cjs` | Moderação, denúncias, auditoria e decisões concorrentes |
+
+As suítes `*.local.cjs` leem `SUPABASE_URL`, `SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY`, com os valores de `npm exec -- supabase status -o env` (`API_URL`, `ANON_KEY` e `SERVICE_ROLE_KEY`). A chave de serviço prepara e limpa os dados de teste e nunca vai para o frontend. As suítes de navegador usam `BASE_URL` e, se o Chromium não for encontrado, `CHROME_PATH`. Execute as de moderação uma por vez, pois compartilham a mesma fila.
+
 ## Verificação da revisão de 30/11/2026
 
 Novos testes: `tests/presentation-personal-account.test.cjs` (isolamento e idempotência de favoritos, perfil, validações, exclusão em cascata e recompensa) e extensão de `tests/presentation-homologation.browser.cjs` (fluxos de perfil, fotografia, favoritos, recompensa, exclusão e layouts nas quatro larguras). Execute `npm run check`, `npm test`, `npm run build:presentation` e a homologação Chromium. As evidências da execução desta revisão são registradas nos checks do Pull Request e na seção de homologação da [revisão acadêmica](REVISAO_ACADEMICA_2026-11-30.md). Os resultados a seguir são históricos da baseline de 24/11.
