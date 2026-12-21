@@ -113,9 +113,18 @@ jobs:
           npm exec -- supabase status -o env > "$envfile"
           source "$envfile"
           SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" node tests/v2-occurrences.local.cjs
-      - name: Instalar Chromium para testes de moderação
+      - name: Testar fotos compartilhadas, capa, limite e contato via HTTP local
+        run: |
+          set -euo pipefail
+          node --check tests/v2-photos.local.cjs
+          envfile="$(mktemp)"
+          trap 'rm -f "$envfile"' EXIT
+          npm exec -- supabase status -o env > "$envfile"
+          source "$envfile"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" node tests/v2-photos.local.cjs
+      - name: Instalar Chromium para os testes de navegador
         run: npm exec -- playwright-core install --with-deps chromium
-      - name: Homologar moderação, denúncias e concorrência no Supabase local
+      - name: Homologar jornada integrada, moderação, denúncias e concorrência no Supabase local
         run: |
           set -euo pipefail
           envfile="$(mktemp)"
@@ -137,6 +146,7 @@ jobs:
             sleep 1
           done
           curl --fail --silent "$BASE_URL" > /dev/null
+          npm run test:browser:v2-journey:local
           npm run test:browser:admin-moderation:local
           npm run test:browser:admin-reports:local
           npm run test:browser:admin-reports:concurrency:local

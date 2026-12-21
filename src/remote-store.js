@@ -1,5 +1,6 @@
 const BUCKET = "pet-media";
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const MAX_PHOTOS = 5;
 const MIME_EXTENSIONS = Object.freeze({
   "image/jpeg": "jpg",
   "image/png": "png",
@@ -221,8 +222,9 @@ export function createRemoteStore(client) {
     let result;
     try { result = await configured().auth.getUser(); }
     catch (error) { throw safeError(error); }
-    if (result.error) throw safeError(result.error);
-    if (!result.data?.user) problem("AUTH_REQUIRED", "Entre na sua conta para continuar.");
+    const missing = result.error?.name === "AuthSessionMissingError";
+    if (result.error && !missing) throw safeError(result.error);
+    if (missing || !result.data?.user) problem("AUTH_REQUIRED", "Entre na sua conta para continuar.");
     return result.data.user;
   }
 
@@ -237,6 +239,18 @@ export function createRemoteStore(client) {
     const row = Array.isArray(rows) ? rows[0] : rows;
     if (!row) problem("NOT_FOUND", "Ocorrência não encontrada ou sem permissão.");
     return { ...row, is_owner: true };
+  }
+
+  // O objeto fica privado e sem vínculo se a gravação seguinte falhar; o
+  // navegador nunca o exclui. Por isso toda regra é conferida antes do envio.
+  async function uploadObject(ownerId, file) {
+    const path = `${ownerId}/${crypto.randomUUID()}.${validPhoto(file)}`;
+    await checked(configured().storage.from(BUCKET).upload(path, file, { contentType: file.type, upsert: false }));
+    return { storage_path: path, mime_type: file.type, byte_size: file.size };
+  }
+
+  function requireVacancy(rows) {
+    if (rows.length >= MAX_PHOTOS) problem("VALIDATION", "Cada registro pode ter até cinco fotografias.");
   }
 
   const api = {
@@ -441,20 +455,20 @@ export function createRemoteStore(client) {
       await currentUser();
       const rows = await checked(configured().rpc("admin_moderation_metrics"));
       const result = Array.isArray(rows) ? rows[0] : rows;
-      if (!result) problem("UNAVAILABLE", "NÃ£o foi possÃ­vel consultar os indicadores de moderaÃ§Ã£o.");
+      if (!result) problem("UNAVAILABLE", "Não foi possível consultar os indicadores de moderação.");
       return result;
     },
     async listAdminModerationQueue(options = {}) {
       const filters = {
         p_kind: choice(options.kind ?? "all", ["all", "report", "occurrence"], "Tipo"),
-        p_status: choice(options.status ?? "pending", ["pending", "all", "open", "in_review", "under_review", "resolved", "dismissed"], "SituaÃ§Ã£o"),
+        p_status: choice(options.status ?? "pending", ["pending", "all", "open", "in_review", "under_review", "resolved", "dismissed"], "Situação"),
         p_query: optionalText(options.query, "Busca", 120) || null,
-        p_order: choice(options.order ?? "priority", ["priority", "newest", "oldest"], "OrdenaÃ§Ã£o"),
+        p_order: choice(options.order ?? "priority", ["priority", "newest", "oldest"], "Ordenação"),
         p_created_from: dateOnly(options.createdFrom, "Data inicial"),
         p_created_to: dateOnly(options.createdTo, "Data final"),
-        p_page_size: boundedInteger(options.pageSize ?? 20, "Tamanho da pÃ¡gina", 1, 50),
+        p_page_size: boundedInteger(options.pageSize ?? 20, "Tamanho da página", 1, 50),
       };
-      const requestedPage = boundedInteger(options.page ?? 1, "PÃ¡gina", 1, 100000);
+      const requestedPage = boundedInteger(options.page ?? 1, "Página", 1, 100000);
       await currentUser();
       const readPage = async (page) => {
         const rows = await checked(configured().rpc("admin_moderation_queue", {
@@ -722,6 +736,21 @@ export function createRemoteStore(client) {
         p_occurrence: requiredUuid(id, "Ocorrência"),
       }));
     },
+    async hasOccurrenceContact(id) {
+      await currentUser();
+      return await checked(configured().rpc("occurrence_has_contact_v2", {
+        p_occurrence: requiredUuid(id, "Ocorrência"),
+      })) === true;
+    },
+    async setOccurrenceContact(id, whatsapp, consent) {
+      await currentUser();
+      if (typeof consent !== "boolean" || (consent ? !/^55\d{10,11}$/.test(whatsapp || "") : Boolean(whatsapp)))
+        problem("VALIDATION", "Informe um WhatsApp válido e autorize o contato.");
+      await checked(configured().rpc("set_occurrence_contact_v2", {
+        p_occurrence: requiredUuid(id, "Ocorrência"), p_whatsapp: consent ? whatsapp : null, p_consent: consent,
+      }));
+      return consent;
+    },
     async updateOccurrence(id, patch) {
       await currentUser();
       const occurrenceId = requiredUuid(id, "Ocorrência");
@@ -784,15 +813,16 @@ export function createRemoteStore(client) {
       return true;
     },
     async listPhotos(occurrenceId) {
-      return checked(configured().from("occurrence_photos").select().eq("occurrence_id", requiredUuid(occurrenceId, "Ocorrência")).order("created_at", { ascending: true }));
+      return checked(configured().from("occurrence_photos").select().eq("occurrence_id", requiredUuid(occurrenceId, "Ocorrência"))
+        .order("is_cover", { ascending: false }).order("created_at", { ascending: true }).order("id", { ascending: true }));
     },
     async listPublicCoverPhotos(occurrenceIds) {
       if (!Array.isArray(occurrenceIds)) problem("VALIDATION", "Lista de ocorrências inválida.");
       const ids = [...new Set(occurrenceIds.map((id) => requiredUuid(id, "Ocorrência")))];
       if (!ids.length) return [];
       return checked(configured().from("occurrence_photos")
-        .select("id,occurrence_id,storage_path,mime_type,byte_size,created_at")
-        .in("occurrence_id", ids).order("created_at", { ascending: true }));
+        .select("id,occurrence_id,storage_path,mime_type,byte_size,created_at,is_cover")
+        .in("occurrence_id", ids).order("is_cover", { ascending: false }).order("created_at", { ascending: true }));
     },
     async listPetPhotos(petId) {
       await currentUser();
@@ -800,19 +830,11 @@ export function createRemoteStore(client) {
     },
     async uploadPetPhoto(petId, file) {
       const { id } = await currentUser();
-      const extension = validPhoto(file);
-      const path = `${id}/${crypto.randomUUID()}.${extension}`;
-      const bucket = configured().storage.from(BUCKET);
-      await checked(bucket.upload(path, file, { contentType: file.type, upsert: false }));
-      try {
-        return await one(configured().from("pet_photos").insert({
-          pet_id: requiredUuid(petId, "Animal"), uploaded_by: id, storage_path: path,
-          mime_type: file.type, byte_size: file.size,
-        }).select(), "Fotografia");
-      } catch (error) {
-        // Unassociated objects remain private for authorized maintenance.
-        throw safeError(error);
-      }
+      const pet = requiredUuid(petId, "Animal");
+      validPhoto(file);
+      requireVacancy(await api.listPetPhotos(pet));
+      const metadata = await uploadObject(id, file);
+      return one(configured().from("pet_photos").insert({ pet_id: pet, uploaded_by: id, ...metadata }).select(), "Fotografia");
     },
     async setPetCover(photoId) {
       const { id } = await currentUser();
@@ -843,7 +865,7 @@ export function createRemoteStore(client) {
       ]);
       if (!photos.length) return [];
       const usedPaths = new Set(existing.map((photo) => photo.storage_path));
-      const rows = photos.filter((photo) => !usedPaths.has(photo.storage_path)).slice(0, 5).map((photo) => ({
+      const rows = photos.filter((photo) => !usedPaths.has(photo.storage_path)).slice(0, Math.max(0, MAX_PHOTOS - existing.length)).map((photo) => ({
         occurrence_id: normalizedOccurrenceId,
         sighting_id: null,
         uploaded_by: id,
@@ -856,24 +878,27 @@ export function createRemoteStore(client) {
     async uploadPhoto({ occurrenceId = null, sightingId = null, file } = {}) {
       const { id } = await currentUser();
       if (Boolean(occurrenceId) === Boolean(sightingId)) problem("VALIDATION", "Associe a foto a uma ocorrência ou avistamento.");
-      const extension = validPhoto(file);
-      const path = `${id}/${crypto.randomUUID()}.${extension}`;
-      const bucket = configured().storage.from(BUCKET);
-      await checked(bucket.upload(path, file, { contentType: file.type, upsert: false }));
-      try {
-        const row = {
-          uploaded_by: id,
-          storage_path: path,
-          mime_type: file.type,
-          byte_size: file.size,
-          occurrence_id: occurrenceId ? requiredUuid(occurrenceId, "Ocorrência") : null,
-          sighting_id: sightingId ? requiredUuid(sightingId, "Avistamento") : null,
-        };
-        return await one(configured().from("occurrence_photos").insert(row).select(), "Fotografia");
-      } catch (error) {
-        // Unassociated objects remain private for authorized maintenance.
-        throw safeError(error);
-      }
+      const target = {
+        occurrence_id: occurrenceId ? requiredUuid(occurrenceId, "Ocorrência") : null,
+        sighting_id: sightingId ? requiredUuid(sightingId, "Avistamento") : null,
+      };
+      validPhoto(file);
+      if (target.occurrence_id) requireVacancy(await api.listPhotos(target.occurrence_id));
+      const metadata = await uploadObject(id, file);
+      return one(configured().from("occurrence_photos").insert({ uploaded_by: id, ...target, ...metadata }).select(), "Fotografia");
+    },
+    // Troca atômica da capa no banco; as demais fotos e o arquivo anterior permanecem.
+    async replaceOccurrencePhoto(occurrenceId, file) {
+      const { id } = await currentUser();
+      const occurrence = requiredUuid(occurrenceId, "Ocorrência");
+      validPhoto(file);
+      if (await checked(configured().rpc("occurrence_is_owner", { p_occurrence: occurrence })) !== true)
+        problem("DENIED", "Somente o responsável pode trocar a foto principal.");
+      const metadata = await uploadObject(id, file);
+      return checked(configured().rpc("replace_occurrence_cover_v2", {
+        p_occurrence: occurrence, p_path: metadata.storage_path,
+        p_mime: metadata.mime_type, p_bytes: metadata.byte_size,
+      }));
     },
     async downloadPhoto(path) {
       if (typeof path !== "string" || !PHOTO_PATH.test(path)) problem("VALIDATION", "Caminho da fotografia inválido.");

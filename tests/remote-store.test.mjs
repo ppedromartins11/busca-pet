@@ -443,14 +443,14 @@ test("RPC administrativa ausente informa que a funcionalidade ainda não foi pub
 
 test("private Storage upload never deletes objects when photo metadata is rejected", async () => {
   const { client, calls } = clientMock((call) => call.table === "occurrence_photos"
-    ? { data: null, error: { code: "42501" } }
+    ? call.action === "insert" ? { data: null, error: { code: "42501" } } : { data: [], error: null }
     : { data: null, error: null });
   const store = createRemoteStore(client);
   const file = new Blob(["image"]);
   Object.defineProperty(file, "type", { value: "image/png" });
   await assert.rejects(store.uploadOccurrencePhoto(OCCURRENCE_ID, file), { code: "DENIED" });
   const upload = calls.find((call) => call.kind === "upload");
-  const metadata = calls.find((call) => call.table === "occurrence_photos");
+  const metadata = calls.find((call) => call.table === "occurrence_photos" && call.action === "insert");
   const cleanup = calls.find((call) => call.kind === "remove");
   assert.match(upload.path, new RegExp(`^${USER_ID}/[0-9a-f-]{36}\\.png$`));
   assert.equal(upload.options.upsert, false);
@@ -470,6 +470,8 @@ test("invalid photos fail before any remote upload", async () => {
 test("private operations require an Auth user", async () => {
   const { client, calls } = clientMock();
   client.auth.getUser = async () => ({ data: { user: null }, error: null });
+  await assert.rejects(createRemoteStore(client).listOwnPets(), { code: "AUTH_REQUIRED" });
+  client.auth.getUser = async () => ({ data: { user: null }, error: Object.assign(new Error("Auth session missing!"), { name: "AuthSessionMissingError" }) });
   await assert.rejects(createRemoteStore(client).listOwnPets(), { code: "AUTH_REQUIRED" });
   assert.equal(calls.length, 0);
 });
@@ -495,12 +497,13 @@ test("sighting rejects a future observation before it reaches Supabase", async (
 });
 
 test("pet photographs use the authenticated private folder and metadata", async () => {
-  const { client, calls } = clientMock();
+  const { client, calls } = clientMock((call) => call.action === "select"
+    ? { data: [], error: null } : { data: { id: PET_ID }, error: null });
   const file = new Blob(["image"]);
   Object.defineProperty(file, "type", { value: "image/webp" });
   await createRemoteStore(client).uploadPetPhoto(PET_ID, file);
   const upload = calls.find((call) => call.kind === "upload");
-  const metadata = calls.find((call) => call.table === "pet_photos");
+  const metadata = calls.find((call) => call.table === "pet_photos" && call.action === "insert");
   assert.match(upload.path, new RegExp(`^${USER_ID}/[0-9a-f-]{36}\\.webp$`));
   assert.equal(metadata.payload.pet_id, PET_ID);
   assert.equal(metadata.payload.uploaded_by, USER_ID);
