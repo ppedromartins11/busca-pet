@@ -52,7 +52,7 @@ const chrome = process.env.CHROME_PATH || [
         termos: "Termos de Uso", privacidade: "Privacidade",
       })) {
         await page.goto(`${base}/#${route}`);
-        await page.getByRole("heading", { name: heading }).waitFor();
+        await page.getByRole("heading", { name: heading, exact: true }).waitFor();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth <= 1), true, `${route} @ ${width}`);
         if (route === "home" && width <= 1199) {
           const withinHeader = await page.locator(".accessibility-trigger").evaluate((element) => {
@@ -70,20 +70,23 @@ const chrome = process.env.CHROME_PATH || [
       }
     }
 
+    // A suíte parte de uma base vazia: os exemplos acadêmicos são verificados em presentation-homologation.
     await page.goto(base + "/#login");
+    await page.locator("#real-login").waitFor();
+    await page.evaluate(() => window.BPLocalPreview.clear());
     await page.locator("#real-login [name=\"email\"]").fill("tutor@buscapet.test");
         await page.locator("#real-login [name=\"password\"]").fill("BuscaPet@2026");
         await page.locator("#real-login").getByRole("button", { name: "Entrar", exact: true }).click();
-    await page.getByRole("heading", { name: "Minha Área" }).waitFor();
+    await page.getByRole("heading", { name: "Minha área" }).waitFor();
     for (const width of [320, 360, 390, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       for (const [route, heading] of Object.entries({
-        "painel-tutor": "Minha Área", "meus-animais": "Meus animais",
+        "painel-tutor": "Minha área", "meus-animais": "Meus animais",
         "novo-animal": "Cadastrar animal", "publicar/found": "Animal encontrado",
         "minha-conta": "Minha conta", admin: "Acesso negado",
       })) {
         await page.goto(`${base}/#${route}`);
-        await page.getByRole("heading", { name: heading }).waitFor();
+        await page.getByRole("heading", { name: heading, exact: true }).waitFor();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth <= 1), true, `${route} @ ${width}`);
         await auditShot("area", route, width);
       }
@@ -128,13 +131,17 @@ const chrome = process.env.CHROME_PATH || [
 
     await page.goto(base + "/#publicar/found");
     const occurrence = page.locator("#real-occurrence-form");
-    await occurrence.locator('[name="pet_id"]').selectOption(petId);
+    assert.equal(await occurrence.locator('[name="pet_id"]').count(), 0, "animal encontrado não usa a ficha privada");
+    await occurrence.locator('[name="found_species"]').selectOption("dog");
+    await occurrence.locator('[name="contact_whatsapp"]').fill("(65) 99999-0000");
+    await occurrence.locator('[name="contact_enabled"]').check();
+    await occurrence.locator('[name="photo"]').setInputFiles({ name: "encontrado.png", mimeType: "image/png", buffer: png });
     await occurrence.locator('[name="city"]').fill("Cuiaba");
     await occurrence.locator('[name="region"]').fill("Centro");
     await occurrence.locator('[name="description"]').fill("Animal encontrado perto da praca central.");
     await occurrence.locator('[name="rights"]').check();
-    await occurrence.locator('[name="reuse_pet_photos"]').check();
     await occurrence.getByRole("button", { name: "Publicar alerta" }).click();
+    await page.waitForURL(/#pet\/[0-9a-f-]{36}$/);
     await page.getByRole("heading", { name: "Animal encontrado", exact: true }).waitFor();
     const occurrenceId = new URL(page.url()).hash.split("/")[1];
     await page.goto(`${base}/#editar/${occurrenceId}`);
@@ -155,6 +162,8 @@ const chrome = process.env.CHROME_PATH || [
 
     await page.goto(base + "/#publicar/lost");
     const lost = page.locator("#real-occurrence-form");
+    await lost.locator('[name="pet_id"]').selectOption(petId);
+    await lost.locator('[name="reuse_pet_photos"]').check();
     await lost.locator('[name="city"]').fill("Cuiaba");
     await lost.locator('[name="region"]').fill("Centro");
     await lost.locator('[name="description"]').fill("Animal desaparecido na regiao central.");
@@ -162,7 +171,9 @@ const chrome = process.env.CHROME_PATH || [
     await lost.locator('[name="location_consent"]').check();
     await lost.locator('[name="rights"]').check();
     await lost.getByRole("button", { name: "Publicar alerta" }).click();
+    await page.waitForURL(/#pet\/[0-9a-f-]{36}$/);
     await page.getByRole("heading", { name: "Animal desaparecido", exact: true }).waitFor();
+    const lostId = new URL(page.url()).hash.split("/")[1];
     await page.goto(base + "/#mapa");
     await page.locator("#map-results-status").getByText("1 ponto no mapa").waitFor();
     await page.locator('[data-map-filter="last-known"]').uncheck();
@@ -172,7 +183,7 @@ const chrome = process.env.CHROME_PATH || [
       for (const [route, heading] of [
         [`animal/${petId}`, "Lua"], [`editar-animal/${petId}`, "Editar animal"],
         [`pet/${occurrenceId}`, "Animal encontrado"], [`editar/${occurrenceId}`, "Editar alerta"],
-        [`avistamento/${occurrenceId}`, "Registrar avistamento"],
+        [`avistamento/${lostId}`, "Registrar avistamento"],
         [`denunciar/${occurrenceId}`, "Denunciar alerta"],
         [`mapa/${occurrenceId}`, "Mapa da busca"], ["map", "Mapa da busca"],
         ["admin/usuarios", "Acesso negado"],
@@ -183,19 +194,19 @@ const chrome = process.env.CHROME_PATH || [
         ["redefinir-senha", "Link indisponível"],
       ]) {
         await page.goto(`${base}/#${route}`);
-        await page.getByRole("heading", { name: heading }).waitFor();
+        await page.getByRole("heading", { name: heading, exact: true }).waitFor();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth <= 1), true, `${route} @ ${width}`);
         await auditShot("detail", route, width);
       }
     }
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    await page.goto(`${base}/#avistamento/${occurrenceId}`);
+    await page.goto(`${base}/#avistamento/${lostId}`);
     await page.locator("#real-sighting-form").waitFor();
     await page.locator('#real-sighting-form [name="area_description"]').fill("Perto da praca");
     await page.locator('#real-sighting-form [name="description"]').fill("Vi um animal parecido atravessando a rua.");
     await page.locator('#real-sighting-form button[type="submit"]').click();
-    await page.getByRole("heading", { name: "Animal encontrado", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Animal desaparecido", exact: true }).waitFor();
     await page.getByText("Avistamentos recebidos (1)").waitFor();
     await page.getByRole("button", { name: "Marcar como revisado" }).click();
     await page.locator("#real-sightings small").filter({ hasText: "Revisado" }).waitFor();
@@ -203,7 +214,7 @@ const chrome = process.env.CHROME_PATH || [
     await page.goto(`${base}/#animal/${petId}`);
     await page.getByRole("button", { name: "Excluir", exact: true }).click();
     await page.getByText("Nenhuma fotografia cadastrada.").waitFor();
-    await page.goto(`${base}/#pet/${occurrenceId}`);
+    await page.goto(`${base}/#pet/${lostId}`);
     await page.locator("#real-photo-gallery img").waitFor();
     assert.equal(await page.locator("#real-photo-gallery img").count(), 1);
     await page.getByRole("button", { name: "Excluir foto" }).click();
@@ -213,6 +224,7 @@ const chrome = process.env.CHROME_PATH || [
     await page.goto(base + "/#minha-conta");
     await page.getByRole("heading", { name: "Minha conta" }).waitFor();
     await page.getByRole("button", { name: "Sair" }).click();
+    await page.locator(".auth-form-panel").getByText("Sessão encerrada.", { exact: true }).waitFor();
     await page.getByRole("heading", { name: "Entre no BuscaPet" }).waitFor();
     assert.equal(remote.length, 0);
     assert.deepEqual(errors, []);

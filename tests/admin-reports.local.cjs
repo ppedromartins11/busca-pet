@@ -259,7 +259,7 @@ function runLocalSql(sql) {
     assert.equal(await page.locator("#admin-moderation-query").inputValue(), hiddenOccurrenceId);
     await page.getByText("0 itens encontrados.", { exact: true }).waitFor();
     await page.goto(`${base}/#admin/denuncias`, { waitUntil: "domcontentloaded" });
-    await page.getByRole("heading", { name: "Denúncias" }).waitFor();
+    await page.getByRole("heading", { name: "Denúncias", exact: true }).waitFor();
     await page.locator("#admin-report-query").fill(submittedId);
     await page.getByText("1 denúncia encontrada.", { exact: true }).waitFor();
     const queueText = await page.locator("#admin-report-results").innerText();
