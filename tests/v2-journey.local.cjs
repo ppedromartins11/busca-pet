@@ -133,12 +133,20 @@ async function publishLost(page, petId, { region, contact = "" }) {
     await go(tutor.page, "favoritos");
     await tutor.page.getByRole("heading", { name: "Nenhum favorito" }).waitFor();
 
+    // Rede lenta: o formulário não pode aceitar a marcação antes de o mapa existir.
+    await helper.page.route("**/rpc/get_occurrence_public_location", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    });
     await go(helper.page, `avistamento/${lostId}`);
     const sighting = helper.page.locator("#real-sighting-form");
     await sighting.locator('[name="area_description"]').fill("Perto da Orla Morena");
     await sighting.locator('[name="description"]').fill("Vi um cão claro caminhando pela calçada.");
-    await sighting.getByRole("button", { name: "Marcar centro do mapa" }).click();
+    // Autorizar a região sem marcá-la não pode virar um envio silencioso sem região.
     await sighting.locator('[name="location_consent"]').check();
+    await sighting.getByRole("button", { name: "Enviar avistamento" }).click();
+    await sighting.getByText("Marque a região no mapa ou desmarque a autorização.").waitFor();
+    await sighting.getByRole("button", { name: "Marcar centro do mapa" }).click();
     await sighting.getByRole("button", { name: "Enviar avistamento" }).click();
     await helper.page.waitForURL(new RegExp(`#pet/${lostId}$`));
     const mapPoints = async () => {

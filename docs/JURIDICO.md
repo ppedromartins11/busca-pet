@@ -1,5 +1,9 @@
 # Aspectos jurídicos do BuscaPet
 
+## Modo conectado — 22/12/2026
+
+O modo conectado usa os textos de `src/connected-legal.js`, que descrevem os dados tratados, fornecedores, visibilidade, retenção e canal de contato. Continuam pendentes a revisão jurídica, a definição de bases legais por finalidade e o plano de resposta a incidentes. O restante deste documento trata da demonstração local.
+
 ## Complemento de privacidade — 30/11/2026
 
 Perfil pessoal, foto, telefone opcional, preferências e favoritos são armazenados neste navegador. O telefone do perfil não se torna contato público do alerta automaticamente. A exclusão da própria conta cadastrada exige confirmação e senha, remove seus registros relacionados e tenta limpar arquivos locais sem referências; falhas de limpeza são retentadas posteriormente. Contas de demonstração são preservadas; apagar todos os dados do dispositivo é uma operação separada. Não afirmar segurança real, exclusão de cópias externas ou conformidade jurídica integral.

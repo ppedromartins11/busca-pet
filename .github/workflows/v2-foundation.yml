@@ -146,6 +146,7 @@ jobs:
             sleep 1
           done
           curl --fail --silent "$BASE_URL" > /dev/null
+          npm run test:browser:v2-auth:local
           npm run test:browser:v2-journey:local
           npm run test:browser:admin-moderation:local
           npm run test:browser:admin-reports:local

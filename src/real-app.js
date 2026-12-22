@@ -6,6 +6,7 @@ import { drawPoster } from "./pet-poster.js";
 import { createAlertPhotoLoader } from "./alert-photo-loader.js";
 import { renderHeaderNavigation, closeDesktopMenus, handleDesktopMenuClick } from "./header-navigation.js";
 import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlertCard } from "./account-views.js";
+import { connectedLegal, legalMarkup } from "./connected-legal.js";
 
 (() => {
   "use strict";
@@ -97,14 +98,16 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
   }
   function showLegal(route, link, push = true) {
     const dialog = document.querySelector("#real-dialog");
-    const info = legalContent(route);
+    const doc = localPreview ? null : connectedLegal(route);
+    const info = doc ? [doc.title, doc.intro] : legalContent(route);
     if (!info || dialog.open) return;
     if (push) history.pushState({...history.state,bpLegal:route}, "", currentHash());
     lastDialogFocus = link || document.activeElement;
     dialog.setAttribute("aria-labelledby", "legal-dialog-title");
-    dialog.innerHTML = `<h2 id="legal-dialog-title">${esc(info[0])}</h2><p>${esc(info[1])}</p><div class="actions"><button class="btn primary" type="button" data-action="close-dialog">Voltar</button></div>`;
+    dialog.innerHTML = `<h2 id="legal-dialog-title">${esc(info[0])}</h2><p>${esc(info[1])}</p>${doc ? legalMarkup(doc, esc, 3) : ""}<div class="actions"><button class="btn primary" type="button" data-action="close-dialog">Voltar</button></div>`;
     dialog.showModal();
-    dialog.querySelector("button")?.focus();
+    dialog.querySelector("button")?.focus({ preventScroll: true });
+    dialog.scrollTop = 0;
   }
   let favoriteIds = new Set();
   let filters = { query: "", type: "", status: "" };
@@ -113,6 +116,8 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
   let lastDialogFocus = null;
   let notice = "";
   let verificationEmail = "";
+  // O SDK pode limpar o fragmento durante a inicialização; só o indicador de erro é usado.
+  const callbackFailed = /[#&]error(?:_code)?=/.test(location.hash);
   let messageTimer;
   let mapController = null;
   let pointPicker = null;
@@ -784,7 +789,7 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
   }
   const password = (name, label, autocomplete) => `<label>${label}<span class="password-control"><input class="control" type="password" name="${name}" autocomplete="${autocomplete}" required><button class="password-toggle" type="button" data-action="toggle-password" aria-label="Mostrar ${label.toLowerCase()}">Mostrar</button></span></label>`;
   function login() {
-    authPage("Entre no BuscaPet", "Acesse sua conta para acompanhar animais, alertas e avistamentos.", `<form class="form auth-form" id="real-login"><label>E-mail<input class="control" type="email" name="email" autocomplete="email" required></label>${password("password", "Senha", "current-password")}<p class="form-error" role="alert"></p><button class="btn primary" type="submit">Entrar</button><div class="auth-links"><a href="#esqueci-senha">Esqueci minha senha</a><a href="#registro">Criar conta</a>${localPreview ? '<a href="#cadastro-empresa">Cadastrar empresa</a>' : ""}</div></form>`);
+    authPage("Entre no BuscaPet", "Acesse sua conta para acompanhar animais, alertas e avistamentos.", `<form class="form auth-form" id="real-login"><label>E-mail<input class="control" type="email" name="email" autocomplete="email" required></label>${password("password", "Senha", "current-password")}<p class="form-error" role="alert"></p><button class="btn primary" type="submit">Entrar</button><div class="auth-links"><a href="#esqueci-senha">Esqueci minha senha</a><a href="#registro">Criar conta</a>${localPreview ? '<a href="#cadastro-empresa">Cadastrar empresa</a>' : '<a href="#verificar-email">Reenviar confirmação</a>'}</div></form>`);
   }
   function registration() {
     authPage("Crie sua conta", "Cadastre-se para organizar suas buscas e acompanhar seus animais.", `<form class="form auth-form" id="real-registration"><label>Nome completo<input class="control" name="name" autocomplete="name" minlength="2" maxlength="80" required></label><label>E-mail<input class="control" type="email" name="email" autocomplete="email" required></label>${password("password", "Senha", "new-password")}<p class="hint">Use pelo menos 8 caracteres.</p>${password("passwordConfirmation", "Confirmação da senha", "new-password")}<label class="check-label"><input type="checkbox" name="acceptTerms" required><span>Li e aceito os <a href="#termos" data-legal="termos">Termos de Uso</a>.</span></label><label class="check-label"><input type="checkbox" name="acceptPrivacy" required><span>Li a <a href="#privacidade" data-legal="privacidade">Política de Privacidade</a>.</span></label><p class="form-error" role="alert"></p><button class="btn primary" type="submit">Criar conta</button><p class="auth-footer">Já tem conta? <a href="#login">Entrar</a></p>${localPreview ? '<p class="auth-footer">Representa um negócio pet? <a href="#cadastro-empresa">Cadastre sua empresa</a></p>' : ""}${localPreview ? '<p class="hint">Sua conta e seus dados ficam armazenados neste navegador, sem sincronização entre dispositivos. Use uma senha exclusiva para o BuscaPet.</p>' : ""}</form>`);
@@ -843,7 +848,8 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
   }
   function verifyEmail() {
     if (localPreview) return authPage("Conta criada", "Seu cadastro foi concluído. Entre com seu e-mail e senha.", '<a class="btn primary" href="#login">Ir para o login</a>');
-    authPage("Confirme seu e-mail", "Abra a mensagem de confirmação enviada para seu endereço de e-mail.", `<p class="notice">Não encontrou a mensagem? Confira a caixa de spam ou solicite outro envio.</p><div class="actions"><button class="btn secondary" data-action="resend-email">Reenviar confirmação</button><a class="btn primary" href="#login">Voltar ao login</a></div>`);
+    // Igual para conta nova ou existente: a tela não revela cadastros nem afirma um envio que pode não ter ocorrido.
+    authPage("Confirme seu e-mail", "Se este for um cadastro novo, você receberá um link para ativar a conta.", `<p class="notice"><strong>Já tem conta com este e-mail?</strong> Nesse caso, nenhuma mensagem é enviada: entre ou recupere a senha.</p><form class="form auth-form" id="real-resend"><p class="hint">Não recebeu? Confira a caixa de spam ou peça outro envio.</p><label>E-mail<input class="control" type="email" name="email" autocomplete="email" value="${esc(user()?.email || verificationEmail)}" required></label><p class="form-error" role="alert"></p><p class="form-success" role="status"></p><button class="btn secondary" type="submit">Reenviar confirmação</button></form><div class="actions"><a class="btn primary" href="#login">Voltar ao login</a><a class="btn secondary" href="#esqueci-senha">Recuperar senha</a></div>`);
   }
   async function pets(ticket) {
     const rows = await D.listOwnPets();
@@ -963,18 +969,19 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
     const legacyPet = kind === "found" && row?.pet_id && !row.found_traits ? await D.getPet(row.pet_id) : null;
     const traits = row?.found_traits || legacyPet || {};
     if (ticket !== generation) return;
+    const showPicker = localPreview || (kind === "lost" && (!row || (row.status === "active" && row.visibility === "public")));
+    let initial = null;
+    if (id && showPicker) {
+      try { initial = await D.getOccurrencePublicLocation(id); }
+      catch (error) { console.error("[BuscaPet][localização]", { code: error?.code, cause: error?.message }); }
+      if (ticket !== generation) return;
+    }
     const traitSelect = (name,label,options,value) => `<label>${label}<select class="control" name="${name}">${Object.entries(options).map(([key,title])=>`<option value="${key}" ${key === (value || "unknown") ? "selected" : ""}>${title}</option>`).join("")}</select></label>`;
     const foundFields = `<h2 class="section-heading full">Características do animal encontrado</h2>${traitSelect("found_species","Espécie",{unknown:"Não identificada",dog:"Cão",cat:"Gato",other:"Outro"},traits.species)}${traitSelect("found_size","Porte",{unknown:"Não identificado",small:"Pequeno",medium:"Médio",large:"Grande"},traits.size)}${traitSelect("found_sex","Sexo",{unknown:"Não identificado",female:"Fêmea",male:"Macho"},traits.sex)}<label>Raça (se souber)<input class="control" name="found_breed" maxlength="120" value="${esc(traits.breed || "")}"></label><label class="full">Cor e pelagem<input class="control" name="found_coat" maxlength="500" value="${esc(traits.coat_description || "")}"></label><p class="hint full">Não é necessário cadastrar este animal na sua conta. Informe apenas o que conseguiu observar.</p>`;
     setPage(shell(id ? "Editar alerta" : types[kind], kind === "found" ? "Informe onde encontrou o animal e como o tutor poderá entrar em contato." : "Escolha um animal para reaproveitar os dados e as fotos autorizadas.", `<form class="form form-page" id="real-occurrence-form" data-id="${esc(id || "")}" data-unpublished="${row?.visibility === "private" && localPreview ? "true" : "false"}"><input type="hidden" name="type" value="${kind}"><div class="form-grid">${kind === "lost" ? `<label>Animal vinculado<select class="control" name="pet_id" id="occurrence-pet" ${!localPreview ? (id ? "disabled" : "required") : ""}><option value="">${localPreview ? "Sem vínculo" : "Selecione um animal"}</option>${pets.map((pet) => `<option value="${esc(pet.id)}" ${pet.id === row?.pet_id ? "selected" : ""}>${esc(pet.name)}</option>`).join("")}</select></label><p class="hint" id="occurrence-pet-hint">O animal precisa pertencer à sua conta. <a href="#novo-animal">Cadastrar animal</a></p>` : (localPreview || !id) ? foundFields : '<p class="hint full">Características registradas na publicação; não são alteradas neste formulário.</p>'}<label>Cidade *<input class="control" name="city" value="${esc(row?.city || "")}" maxlength="80" required></label><label>Bairro ou região *<input class="control" name="region" value="${esc(row?.region || "")}" maxlength="100" required></label><label>Referência pública aproximada<input class="control" name="public_reference" value="${esc(row?.public_reference || "")}" maxlength="200"></label><label>${kind === "found" ? "Data e hora do encontro" : "Última vez que foi visto"} *<input class="control" type="datetime-local" name="last_seen_at" value="${row?.last_seen_at ? esc(new Date(new Date(row.last_seen_at).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)) : nowLocal()}" max="${nowLocal()}" required></label>${kind === "lost" ? `<label>Recompensa opcional (R$)<input class="control" type="number" min="0" max="1000000" step="0.01" name="reward" value="${row ? (row.reward_cents / 100).toFixed(2) : ""}"></label>` : ""}<label class="full">Descrição *<textarea class="control" name="description" minlength="10" maxlength="2000" required>${esc(row?.description || "")}</textarea></label><label class="full">${kind === "found" ? "WhatsApp para contato do tutor (obrigatório em alerta público)" : "WhatsApp para receber pistas (opcional)"}<input class="control" name="contact_whatsapp" type="tel" autocomplete="tel" inputmode="tel" maxlength="22" placeholder="(67) 99999-9999" value="${esc(row?.contact_whatsapp ? row.contact_whatsapp.replace(/^55/, "") : "")}"><span class="hint">Informe um número brasileiro com DDD. Disponível apenas a contas autenticadas e autorizadas.</span></label><label class="check-label full"><input type="checkbox" name="contact_enabled" ${row?.contact_enabled ? "checked" : ""}><span>${kind === "found" ? "Autorizo que o tutor entre em contato comigo pelo WhatsApp após preencher o formulário." : "Autorizo que pessoas com pistas reais abram uma conversa comigo pelo WhatsApp após preencher o formulário."}</span></label>${row?.visibility === "private" && localPreview ? `<p class="hint full">Este registro ainda não foi publicado. Ao salvar, ele ficará disponível publicamente. Confira as informações antes de continuar.</p>` : ""}${kind === "lost" ? `<label class="check-label full"><input type="checkbox" name="reuse_pet_photos"><span>Adicionar fotos cadastradas do meu animal a este alerta.</span></label><p class="hint full">A confirmação associa até cinco fotos do animal a este alerta. Elas só aparecem no feed se o alerta for público.</p>` : ""}<label class="full">${id ? "Substituir foto principal (opcional)" : kind === "found" ? "Fotos do animal encontrado (opcional)" : "Fotos do anúncio (opcional)"}<input class="control" type="file" name="photo" ${!id ? "multiple" : ""} accept="image/jpeg,image/png,image/webp"><span class="hint">JPEG, PNG ou WebP, até 5 MiB. ${id ? "Selecione outra foto para substituir a principal. As demais fotos serão preservadas." : "Você pode selecionar até cinco fotos. As imagens são reprocessadas para remover metadados antes do envio."}</span></label></div><label class="check-label"><input type="checkbox" name="rights" required><span>Confirmo que posso usar as informações e a foto.</span></label><p class="form-error" role="alert"></p><div class="actions"><button class="btn primary" type="submit">${row?.visibility === "private" && localPreview ? "Salvar e publicar" : id ? "Salvar alterações" : "Publicar alerta"}</button><a class="btn secondary" href="${id ? url("pet", id) : "#home"}">Cancelar</a></div></form>`, true), id ? "Editar alerta" : types[kind]);
     const grid = document.querySelector("#real-occurrence-form .form-grid");
-    if (grid && (localPreview || (kind === "lost" && (!row || (row.status === "active" && row.visibility === "public"))))) {
+    if (grid && showPicker) {
       grid.insertAdjacentHTML("beforeend", pointPickerMarkup("occurrence", kind === "found"));
-      let initial = null;
-      if (id) {
-        try { initial = await D.getOccurrencePublicLocation(id); }
-        catch (error) { console.error("[BuscaPet][localização]", { code: error?.code, cause: error?.message }); }
-      }
-      if (ticket !== generation) return;
       mountPointPicker("occurrence", initial);
       if (initial) {
         grid.querySelector('[name="location_description"]').value = initial.public_description || "";
@@ -1574,15 +1581,16 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
     const row = await D.getOccurrence(id);
     if (ticket !== generation) return;
     if (!row || row.type !== "lost" || row.status !== "active" || row.visibility !== "public") return setPage(shell("Este alerta não recebe avistamentos", "Somente alertas públicos de animais desaparecidos em busca ativa aceitam novas pistas.", `<a class="btn secondary" href="${url("pet", id)}">Voltar ao alerta</a>`, true), "Avistamento indisponível");
+    // Carregada antes da tela: marcar a região só funciona com o mapa montado.
+    let initial = null;
+    try { initial = await D.getOccurrencePublicLocation(id); }
+    catch (error) { console.error("[BuscaPet][localização]", { code: error?.code, cause: error?.message }); }
+    if (ticket !== generation) return;
     setPage(shell("Registrar avistamento", "Descreva o local aproximado e o momento da observação.", `<p class="notice">O envio sem conta ainda está indisponível. Você está entrando com sua conta para registrar esta pista.</p><form class="form" id="real-sighting-form" data-id="${esc(id)}"><label>Área aproximada *<input class="control" name="area_description" maxlength="200" required></label><label>Quando você viu o animal? *<input class="control" type="datetime-local" name="observed_at" value="${nowLocal()}" max="${nowLocal()}" required><span class="hint">Você pode informar qualquer data e horário anterior ao momento atual.</span></label><button type="button" class="btn secondary small" data-action="sighting-now">Vi o animal agora</button><label>Descrição *<textarea class="control" name="description" minlength="5" maxlength="2000" required></textarea></label><p class="hint">Não inclua endereço residencial ou dados de terceiros. Coordenadas exatas não serão coletadas neste formulário.</p><p class="form-error" role="alert"></p><button class="btn primary" type="submit">Enviar avistamento</button></form>`, true), "Registrar avistamento");
     const form = document.querySelector("#real-sighting-form");
     const description = form?.elements.description?.closest("label");
     description?.insertAdjacentHTML("beforebegin", '<label>Direção observada (opcional)<input class="control" name="direction" maxlength="200" placeholder="Ex.: seguiu em direção à praça"></label>');
     form?.querySelector(".form-error")?.insertAdjacentHTML("beforebegin", pointPickerMarkup("sighting"));
-    let initial = null;
-    try { initial = await D.getOccurrencePublicLocation(id); }
-    catch (error) { console.error("[BuscaPet][localização]", { code: error?.code, cause: error?.message }); }
-    if (ticket !== generation) return;
     mountPointPicker("sighting", initial);
     // The occurrence point only centers the picker; it is not an observed sighting.
     selectedPoint = null;
@@ -1618,10 +1626,15 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
       services: ["Rede de apoio", "Ainda não há parceiros ou serviços cadastrados para divulgação. Compartilhe apenas informações públicas dos alertas e registre pistas pelo BuscaPet."],
       sobre: ["Sobre o BuscaPet", "O BuscaPet ajuda tutores a organizar alertas e avistamentos com localização aproximada. " + (localPreview ? "Os registros desta instalação ficam no navegador, sem sincronização entre dispositivos." : "Os registros ficam vinculados à sua conta e podem ser acessados em outros dispositivos.")],
       termos: ["Termos de Uso", "Utilize apenas dados e imagens que você tem autorização para divulgar. Não publique informações pessoais de terceiros e não use o BuscaPet para situações de emergência."],
-      privacidade: ["Privacidade", "O BuscaPet utiliza os dados cadastrados dos animais, alertas e avistamentos para organizar as buscas. O mapa exibe apenas regiões aproximadas autorizadas. " + (localPreview ? "As informações cadastradas ficam salvas neste navegador e não são sincronizadas com outros dispositivos." : "O cadastro dos animais e o perfil são privados; fotos e características só ficam públicas em um alerta publicado. O contato por WhatsApp é informado apenas a contas autenticadas e enquanto você autorizar.")],
+      privacidade: ["Privacidade", "O BuscaPet utiliza os dados cadastrados dos animais, alertas e avistamentos para organizar as buscas. O mapa exibe apenas regiões aproximadas autorizadas. As informações cadastradas ficam salvas neste navegador e não são sincronizadas com outros dispositivos."],
     }[route];
   }
   function staticPage(route) {
+    const doc = localPreview ? null : connectedLegal(route);
+    if (doc) {
+      setPage(shell(doc.title, doc.intro, `${legalMarkup(doc, esc)}<a class="btn secondary" href="#home">Voltar</a>`, true), doc.title);
+      return;
+    }
     const content = legalContent(route);
     if (!content) return unavailable();
     setPage(shell(content[0], content[1], '<a class="btn secondary" href="#home">Voltar</a>', true), content[0]);
@@ -1648,7 +1661,10 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
         // its initialization and remove the one-time callback marker.
         const cleanUrl = new URL(location.href);
         cleanUrl.searchParams.delete("auth");
-        cleanUrl.hash = A.getSession() ? "home" : "login";
+        const confirmed = !callbackFailed && Boolean(A.getSession());
+        if (callbackFailed) notice = "O link de confirmação é inválido ou expirou. Entre na conta ou peça um novo link.";
+        if (confirmed) message("E-mail confirmado. Sua conta está ativa.");
+        cleanUrl.hash = confirmed ? "home" : "login";
         history.replaceState({}, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
         void render();
         return;
@@ -1960,7 +1976,7 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
           notice = `Conta criada! Anote seu código de recuperação (exibido apenas agora): ${result.recoveryCode}. Faça login para continuar.`;
           navigate("#login");
         } else {
-          notice = result.needsEmailConfirmation ? "Confira seu e-mail para ativar a conta." : "Conta criada.";
+          notice = result.needsEmailConfirmation ? "Cadastro recebido. Siga as instruções para ativar a conta." : "Conta criada.";
           navigate(result.needsEmailConfirmation ? "#verificar-email" : "#painel-tutor");
         }
       } else if (form.id === "real-forgot") {
@@ -1972,6 +1988,11 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
           await A.requestPasswordReset(formValue(form, "email"));
           form.querySelector(".form-success").textContent = "Se houver uma conta para este e-mail, as instruções foram enviadas.";
         }
+      } else if (form.id === "real-resend") {
+        const status = form.querySelector(".form-success");
+        status.textContent = "";
+        await A.resendVerification(formValue(form, "email"));
+        status.textContent = "Se houver um cadastro pendente para este e-mail, enviamos um novo link.";
       } else if (form.id === "real-reset") {
         await A.updatePassword(formValue(form, "password"), formValue(form, "passwordConfirmation"));
         const cleanUrl = new URL(location.href);
@@ -2043,6 +2064,7 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
         if (!form.isConnected) throw Error("O formulário foi fechado antes de salvar.");
         if (point && !consent)
           throw Error("Confirme a divulgação da região aproximada ou remova o marcador.");
+        if (!point && consent) throw Error("Marque a região no mapa ou desmarque a autorização.");
         const contact = { whatsapp: data.contact_whatsapp, enabled: data.contact_enabled };
         // No modo conectado, o contato tem contrato próprio; vínculo e características não mudam na edição.
         if (!localPreview && form.dataset.id)
@@ -2088,6 +2110,8 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
         const point = selectedPoint;
         if (point && !form.elements.location_consent?.checked)
           throw Error("Confirme a divulgação futura da região aproximada ou remova o marcador.");
+        if (!point && form.elements.location_consent?.checked)
+          throw Error("Marque a região no mapa ou desmarque a autorização.");
         const input = { occurrence_id: form.dataset.id,
           observed_at: observed.toISOString(), area_description: formValue(form, "area_description"),
           direction: formValue(form, "direction"), description: formValue(form, "description") };
@@ -2357,11 +2381,7 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
         message("Foto removida.");
         void render();
       }
-      else if (action === "resend-email") {
-        const email = user()?.email || verificationEmail;
-        if (email) await A.resendVerification(email);
-        message("Se houver uma conta pendente, a confirmação será reenviada.");
-      } else if (action === "delete-pet") confirmDialog("Excluir animal?", "O vínculo com alertas existentes poderá ser removido. Esta ação não pode ser desfeita.", "confirm-delete-pet", target.dataset.id);
+      else if (action === "delete-pet") confirmDialog("Excluir animal?", "O vínculo com alertas existentes poderá ser removido. Esta ação não pode ser desfeita.", "confirm-delete-pet", target.dataset.id);
       else if (action === "confirm-delete-pet") {
         await D.deletePet(target.dataset.id);
         document.querySelector("#real-dialog").close();
