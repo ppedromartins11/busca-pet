@@ -119,6 +119,18 @@
         unwrap(await supabase.rpc("switch_active_role", { p_role: "colaborador" }), "Não foi possível ativar a função Colaborador.");
       pendingWrite(null);
     }
+    // Registro complementar: uma falha aqui não impede a entrada e é refeita na próxima sessão.
+    async function recordAcceptance(user) {
+      const acceptedAt = Date.parse(user.user_metadata?.terms_accepted_at);
+      if (!Number.isFinite(acceptedAt) || acceptedAt > Date.now() + 60_000) return;
+      const value = new Date(acceptedAt).toISOString();
+      try {
+        const { error } = await supabase.from("profiles")
+          .update({ accepted_terms_at: value, accepted_privacy_at: value })
+          .eq("id", user.id).is("accepted_terms_at", null);
+        if (error) console.warn("[BuscaPet][aceite]", { code: error.code });
+      } catch (error) { console.warn("[BuscaPet][aceite]", { code: error?.code }); }
+    }
     async function hydrate(session, { onboarding = true, event = "INITIAL_SESSION", epoch = authEpoch } = {}) {
       if (epoch !== authEpoch) return null;
       if (!session) { setEmpty(false, "signed-out"); return null; }
@@ -129,7 +141,7 @@
       if (onboarding) await completeOnboarding(identity.user);
       if (epoch !== authEpoch) return null;
       const [profileResult, rolesResult, partnerResult] = await Promise.all([
-        supabase.from("profiles").select("id,full_name,active_role,status,created_at").eq("id", identity.user.id).single(),
+        supabase.from("profiles").select("id,full_name,active_role,status,accepted_terms_at,created_at").eq("id", identity.user.id).single(),
         supabase.from("user_roles").select("role").eq("user_id", identity.user.id),
         supabase.from("partner_profiles").select("organization_type,public_name,city,region,responsible_name,cnpj,status")
           .eq("user_id", identity.user.id).maybeSingle(),
@@ -143,6 +155,8 @@
         setEmpty(false, "account-suspended");
         throw authError("ACCOUNT_SUSPENDED", "Esta conta está suspensa. Consulte a moderação.");
       }
+      if (onboarding && profile.accepted_terms_at === null) await recordAcceptance(identity.user);
+      if (epoch !== authEpoch) return null;
       const granted = roles.map((row) => row.role).filter((role) => ALL_ROLES.includes(role));
       if (!granted.includes(profile.active_role))
         throw authError("ROLE_INCONSISTENT", "O perfil contém uma função sem concessão válida.");
@@ -231,13 +245,15 @@
       if (!validation.valid) throw authError("VALIDATION_ERROR", "Revise os campos indicados.", { fields: validation.errors });
       const password = V.password(data.password);
       const redirect = `${location.origin}${location.pathname}?auth=confirm`;
+      const acceptedAt = new Date().toISOString();
       authEpoch += 1;
       recoveryGranted = false;
       explicitAuthOperation = true;
       try {
         const result = await supabase.auth.signUp({
           email: validation.email, password,
-          options: { data: { full_name: validation.name }, emailRedirectTo: redirect },
+          // O aceite acompanha a conta: o link pode ser aberto em outro navegador.
+          options: { data: { full_name: validation.name, terms_accepted_at: acceptedAt }, emailRedirectTo: redirect },
         });
         if (result.error) {
           if (["user_already_exists", "email_exists"].includes(result.error.code))
@@ -253,7 +269,7 @@
           roles: validation.roles,
           activeRole: data.activeRole,
           partner: validation.roles.includes("parceiro") ? data.partner : null,
-          acceptedAt: new Date().toISOString(),
+          acceptedAt,
           createdAt: Date.now(),
         });
         if (result.data.session) return { ...(await hydrate(result.data.session)), needsEmailConfirmation: false };

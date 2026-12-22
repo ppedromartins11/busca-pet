@@ -15,13 +15,14 @@ function storage() {
   };
 }
 
-function boot({ initialSession = null, confirmationRequired = false, status = "active", signUpResult = null, resendResult = null, resetResult = null } = {}) {
+function boot({ initialSession = null, confirmationRequired = false, status = "active", signUpResult = null, resendResult = null, resetResult = null, metadata = undefined, acceptedAt = undefined, acceptanceError = null } = {}) {
   const calls = [];
   const user = {
     id: "00000000-0000-4000-8000-000000000001",
     email: "pessoa@example.com",
     email_confirmed_at: "2026-10-21T12:00:00Z",
     created_at: "2026-10-21T12:00:00Z",
+    user_metadata: metadata,
   };
   const profile = {
     id: user.id,
@@ -29,6 +30,7 @@ function boot({ initialSession = null, confirmationRequired = false, status = "a
     active_role: "tutor",
     status,
     created_at: user.created_at,
+    accepted_terms_at: acceptedAt,
   };
   let session = initialSession ? makeSession(user) : null;
   let roles = [{ role: "tutor" }];
@@ -81,6 +83,10 @@ function boot({ initialSession = null, confirmationRequired = false, status = "a
         eq(column, value) {
           calls.push([state.operation, table, column, value, state.payload]);
           return query;
+        },
+        is(column, value) {
+          calls.push(["is", table, column, value]);
+          return Promise.resolve({ data: null, error: acceptanceError });
         },
         async single() { return { data: profile, error: null }; },
         async maybeSingle() { return { data: partner, error: null }; },
@@ -257,4 +263,33 @@ test("exclusão exige confirmação e senha; falha no servidor preserva a sessã
   app.client.rpc = rpc;
   assert.equal((await app.A.deleteAccount("senha válida", true)).deleted, true);
   assert.equal(app.A.getSession(), null);
+});
+
+test("aceite dos termos acompanha a conta quando o e-mail é confirmado em outro navegador", async () => {
+  const signup = boot({ confirmationRequired: true });
+  await signup.A.ready;
+  await signup.A.signUp({ name: "Pessoa Teste", email: "pessoa@example.com", password: "senha válida",
+    passwordConfirmation: "senha válida", roles: ["tutor"], activeRole: "tutor", acceptTerms: true, acceptPrivacy: true });
+  const metadata = signup.calls.find((call) => call[0] === "signUp")[1].options.data;
+  assert.ok(Number.isFinite(Date.parse(metadata.terms_accepted_at)));
+
+  const writes = (calls) => calls.filter((call) => call[0] === "update" && call[1] === "profiles");
+  const other = boot({ initialSession: true, metadata, acceptedAt: null });
+  await other.A.ready;
+  assert.equal(writes(other.calls).length, 1);
+  assert.deepEqual({ ...writes(other.calls)[0][4] },
+    { accepted_terms_at: metadata.terms_accepted_at, accepted_privacy_at: metadata.terms_accepted_at });
+  assert.ok(other.calls.some((call) => call[0] === "is" && call[2] === "accepted_terms_at" && call[3] === null));
+
+  const recorded = boot({ initialSession: true, metadata, acceptedAt: "2026-10-21T12:00:00Z" });
+  await recorded.A.ready;
+  assert.equal(writes(recorded.calls).length, 0, "um aceite já registrado não é substituído");
+  for (const terms_accepted_at of [undefined, "ontem", "2999-01-01T00:00:00Z"]) {
+    const invalid = boot({ initialSession: true, metadata: { terms_accepted_at }, acceptedAt: null });
+    await invalid.A.ready;
+    assert.equal(writes(invalid.calls).length, 0);
+  }
+  const failing = boot({ initialSession: true, metadata, acceptedAt: null, acceptanceError: { code: "57014" } });
+  await failing.A.ready;
+  assert.ok(failing.A.getSession(), "falha no registro não bloqueia a entrada");
 });
