@@ -394,6 +394,19 @@ test("limite temporário e conflito concorrente de denúncia têm mensagens segu
   }
 });
 
+test("recusas do banco com o mesmo código têm orientações próprias", async () => {
+  for (const [remoteCode, text, code, expected] of [
+    ["P0001", "occurrence rate limit exceeded", "RATE_LIMIT", /limite temporário de alertas/],
+    ["P0001", "sighting rate limit exceeded", "RATE_LIMIT", /limite temporário de avistamentos/],
+    ["P0001", "report rate limit exceeded", "RATE_LIMIT", /limite temporário de denúncias/],
+    ["P0001", "invalid occurrence transition", "CONFLICT", /situação deste alerta/],
+    ["23514", "active found occurrence requires contact", "VALIDATION", /precisa de um WhatsApp/],
+  ]) {
+    const { client } = clientMock(() => ({ data: null, error: { code: remoteCode, message: text } }));
+    await assert.rejects(createRemoteStore(client).setOccurrenceStatus(OCCURRENCE_ID, "active"), { code, message: expected });
+  }
+});
+
 test("central recovers when the last page item is removed concurrently", async () => {
   const responses = [[], Array.from({ length: 20 }, (_, index) => ({ item_id: `first-${index}`, total_count: 20 }))];
   const { client, calls } = clientMock((call) => call.name === "admin_moderation_queue"

@@ -81,6 +81,14 @@ function pastDateTime(value, label) {
   return normalized;
 }
 
+// Recusas do banco que compartilham o mesmo código, mas pedem orientações diferentes.
+const KNOWN_REFUSALS = Object.freeze({
+  "occurrence rate limit exceeded": ["RATE_LIMIT", "Você atingiu o limite temporário de alertas publicados. Tente novamente mais tarde."],
+  "sighting rate limit exceeded": ["RATE_LIMIT", "Você atingiu o limite temporário de avistamentos enviados. Tente novamente mais tarde."],
+  "active found occurrence requires contact": ["VALIDATION", "Um animal encontrado precisa de um WhatsApp para contato. Edite o alerta e informe o número antes de continuar."],
+  "invalid occurrence transition": ["CONFLICT", "A situação deste alerta não pode ser alterada agora. Atualize a página e tente novamente."],
+});
+
 function safeError(error) {
   if (error instanceof RemoteStoreError) return error;
   const code = String(error?.code || "");
@@ -101,6 +109,8 @@ function safeError(error) {
     return new RemoteStoreError("CONFLICT", "Esta denúncia mudou durante a análise. Atualize a página e tente novamente.", details);
   if (code === "PT409")
     return new RemoteStoreError("CONFLICT", "Esta denúncia mudou durante a análise. Atualize a página e tente novamente.", details);
+  const known = KNOWN_REFUSALS[error?.message];
+  if (known) return new RemoteStoreError(known[0], known[1], details);
   if (code === "P0001")
     return new RemoteStoreError("RATE_LIMIT", "Você atingiu o limite temporário de denúncias. Tente novamente mais tarde.", details);
   if (code === "23514" || code === "22023" || code === "22P02" || code === "PGRST204")
