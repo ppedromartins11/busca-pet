@@ -6,6 +6,7 @@ import { drawPoster } from "./pet-poster.js";
 import { createAlertPhotoLoader } from "./alert-photo-loader.js";
 import { renderHeaderNavigation, closeDesktopMenus, handleDesktopMenuClick } from "./header-navigation.js";
 import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlertCard } from "./account-views.js";
+import { connectedLegal, legalMarkup } from "./connected-legal.js";
 
 (() => {
   "use strict";
@@ -97,14 +98,16 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
   }
   function showLegal(route, link, push = true) {
     const dialog = document.querySelector("#real-dialog");
-    const info = legalContent(route);
+    const doc = localPreview ? null : connectedLegal(route);
+    const info = doc ? [doc.title, doc.intro] : legalContent(route);
     if (!info || dialog.open) return;
     if (push) history.pushState({...history.state,bpLegal:route}, "", currentHash());
     lastDialogFocus = link || document.activeElement;
     dialog.setAttribute("aria-labelledby", "legal-dialog-title");
-    dialog.innerHTML = `<h2 id="legal-dialog-title">${esc(info[0])}</h2><p>${esc(info[1])}</p><div class="actions"><button class="btn primary" type="button" data-action="close-dialog">Voltar</button></div>`;
+    dialog.innerHTML = `<h2 id="legal-dialog-title">${esc(info[0])}</h2><p>${esc(info[1])}</p>${doc ? legalMarkup(doc, esc, 3) : ""}<div class="actions"><button class="btn primary" type="button" data-action="close-dialog">Voltar</button></div>`;
     dialog.showModal();
-    dialog.querySelector("button")?.focus();
+    dialog.querySelector("button")?.focus({ preventScroll: true });
+    dialog.scrollTop = 0;
   }
   let favoriteIds = new Set();
   let filters = { query: "", type: "", status: "" };
@@ -1623,10 +1626,15 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
       services: ["Rede de apoio", "Ainda não há parceiros ou serviços cadastrados para divulgação. Compartilhe apenas informações públicas dos alertas e registre pistas pelo BuscaPet."],
       sobre: ["Sobre o BuscaPet", "O BuscaPet ajuda tutores a organizar alertas e avistamentos com localização aproximada. " + (localPreview ? "Os registros desta instalação ficam no navegador, sem sincronização entre dispositivos." : "Os registros ficam vinculados à sua conta e podem ser acessados em outros dispositivos.")],
       termos: ["Termos de Uso", "Utilize apenas dados e imagens que você tem autorização para divulgar. Não publique informações pessoais de terceiros e não use o BuscaPet para situações de emergência."],
-      privacidade: ["Privacidade", "O BuscaPet utiliza os dados cadastrados dos animais, alertas e avistamentos para organizar as buscas. O mapa exibe apenas regiões aproximadas autorizadas. " + (localPreview ? "As informações cadastradas ficam salvas neste navegador e não são sincronizadas com outros dispositivos." : "O cadastro dos animais e o perfil são privados; fotos e características só ficam públicas em um alerta publicado. O contato por WhatsApp é informado apenas a contas autenticadas e enquanto você autorizar.")],
+      privacidade: ["Privacidade", "O BuscaPet utiliza os dados cadastrados dos animais, alertas e avistamentos para organizar as buscas. O mapa exibe apenas regiões aproximadas autorizadas. As informações cadastradas ficam salvas neste navegador e não são sincronizadas com outros dispositivos."],
     }[route];
   }
   function staticPage(route) {
+    const doc = localPreview ? null : connectedLegal(route);
+    if (doc) {
+      setPage(shell(doc.title, doc.intro, `${legalMarkup(doc, esc)}<a class="btn secondary" href="#home">Voltar</a>`, true), doc.title);
+      return;
+    }
     const content = legalContent(route);
     if (!content) return unavailable();
     setPage(shell(content[0], content[1], '<a class="btn secondary" href="#home">Voltar</a>', true), content[0]);

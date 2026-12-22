@@ -37,6 +37,13 @@ async function linkFrom(expectedCount, type) {
 }
 async function register(page) {
   await page.goto(`${base}/#registro`);
+  for (const kind of ["termos", "privacidade"]) {
+    await page.locator(`#real-registration [data-legal="${kind}"]`).click();
+    await page.locator("#real-dialog .legal h3").first().waitFor();
+    assert.equal(await page.locator("#real-dialog").evaluate((dialog) => dialog.scrollTop), 0, "o texto abre no início");
+    await page.locator('#real-dialog [data-action="close-dialog"]').click();
+    await page.locator("#real-dialog").waitFor({ state: "hidden" });
+  }
   const form = page.locator("#real-registration");
   await form.locator('[name="name"]').fill("Pessoa Teste");
   await form.locator('[name="email"]').fill(email);

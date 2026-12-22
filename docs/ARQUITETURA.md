@@ -1,6 +1,6 @@
-# Arquitetura do BuscaPet — estado publicado em 24/11/2026
+# Arquitetura do BuscaPet
 
-## Modo conectado da V2 (21/12/2026, não publicado)
+## Modo conectado da V2 (22/12/2026)
 
 `src/auth.js` e `src/remote-store.js` implementam os mesmos contratos do modo local sobre o Supabase. Decisões que orientam a manutenção:
 

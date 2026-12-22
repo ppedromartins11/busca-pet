@@ -6,10 +6,12 @@ A mesma interface funciona em dois modos:
 
 | Modo | Dados | Uso |
 |---|---|---|
-| **Apresentação** | `localStorage` e `IndexedDB` do navegador | Demonstração acadêmica, sem servidor. É a versão publicada em https://busca-pet-delta.vercel.app/ |
-| **Conectado** | Supabase Auth, PostgreSQL com RLS e Storage privado | Contas reais e dados compartilhados. Homologado somente em ambiente local descartável; não está publicado |
+| **Apresentação** | `localStorage` e `IndexedDB` do navegador | Demonstração acadêmica, sem servidor. Executada localmente, conforme abaixo |
+| **Conectado** | Supabase Auth, PostgreSQL com RLS e Storage privado | Contas reais e dados compartilhados. É o modo gerado para a Vercel (`vercel.json`) |
 
-A V2 é desenvolvida na branch `desenvolvimento-v2`. A produção usa a branch `apresentacao-contas-2026-11-19`, no modo apresentação. O merge nela gera apenas uma prévia na Vercel; para publicar, crie um deploy de produção a partir desse commit.
+A V2 é desenvolvida na branch `desenvolvimento-v2`. A produção, em https://busca-pet-delta.vercel.app/, usa a branch `apresentacao-contas-2026-11-19`. O merge nela gera apenas uma prévia na Vercel; o modo conectado só chega ao domínio com um deploy de produção a partir desse commit.
+
+Quem usou a versão anterior mantém os registros no próprio navegador, mas eles não aparecem no modo conectado nem são migrados.
 
 ## Funcionalidades
 
@@ -111,7 +113,9 @@ Detalhes em [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 
 ## Limites conhecidos
 
-- O modo conectado não foi homologado em projeto remoto nem publicado. Antes disso, configure SMTP, URLs de retorno e o primeiro administrador.
+- O modo conectado foi testado em prévia com o projeto Supabase real em 22/12/2026: cadastro com confirmação, recuperação de senha, alertas, avistamentos e acesso ao painel. Outra instalação precisa configurar SMTP, URLs de retorno e o primeiro administrador.
+- Cartaz, correspondências e vitrine de empresas ainda não existem no modo conectado.
+- Os textos de Termos e Privacidade (`src/connected-legal.js`) não passaram por revisão jurídica. O responsável e o contato ficam no início do arquivo.
 - Fotos sem vínculo continuam no Storage privado até existir uma rotina de limpeza no servidor. Isso inclui as fotos de contas excluídas.
 - O avistamento sem conta depende do Worker e da Edge Function em `cloudflare/` e `supabase/functions/`, que não foram implantados.
 - Não houve teste físico em Safari/iPhone nem com leitor de tela.
