@@ -8,6 +8,7 @@
     "test:browser": "node tests/browser.cjs",
     "test:browser:regressions": "node tests/browser-regressions.cjs",
     "test:browser:admin-moderation": "node tests/admin-moderation.browser.cjs",
+    "test:browser:v2-auth:local": "node tests/v2-auth-ui.local.cjs",
     "test:browser:v2-journey:local": "node tests/v2-journey.local.cjs",
     "test:browser:admin-moderation:local": "node tests/admin-moderation.local.cjs",
     "test:browser:admin-reports": "node tests/admin-reports.browser.cjs",

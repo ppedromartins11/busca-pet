@@ -113,6 +113,8 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
   let lastDialogFocus = null;
   let notice = "";
   let verificationEmail = "";
+  // O SDK pode limpar o fragmento durante a inicialização; só o indicador de erro é usado.
+  const callbackFailed = /[#&]error(?:_code)?=/.test(location.hash);
   let messageTimer;
   let mapController = null;
   let pointPicker = null;
@@ -784,7 +786,7 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
   }
   const password = (name, label, autocomplete) => `<label>${label}<span class="password-control"><input class="control" type="password" name="${name}" autocomplete="${autocomplete}" required><button class="password-toggle" type="button" data-action="toggle-password" aria-label="Mostrar ${label.toLowerCase()}">Mostrar</button></span></label>`;
   function login() {
-    authPage("Entre no BuscaPet", "Acesse sua conta para acompanhar animais, alertas e avistamentos.", `<form class="form auth-form" id="real-login"><label>E-mail<input class="control" type="email" name="email" autocomplete="email" required></label>${password("password", "Senha", "current-password")}<p class="form-error" role="alert"></p><button class="btn primary" type="submit">Entrar</button><div class="auth-links"><a href="#esqueci-senha">Esqueci minha senha</a><a href="#registro">Criar conta</a>${localPreview ? '<a href="#cadastro-empresa">Cadastrar empresa</a>' : ""}</div></form>`);
+    authPage("Entre no BuscaPet", "Acesse sua conta para acompanhar animais, alertas e avistamentos.", `<form class="form auth-form" id="real-login"><label>E-mail<input class="control" type="email" name="email" autocomplete="email" required></label>${password("password", "Senha", "current-password")}<p class="form-error" role="alert"></p><button class="btn primary" type="submit">Entrar</button><div class="auth-links"><a href="#esqueci-senha">Esqueci minha senha</a><a href="#registro">Criar conta</a>${localPreview ? '<a href="#cadastro-empresa">Cadastrar empresa</a>' : '<a href="#verificar-email">Reenviar confirmação</a>'}</div></form>`);
   }
   function registration() {
     authPage("Crie sua conta", "Cadastre-se para organizar suas buscas e acompanhar seus animais.", `<form class="form auth-form" id="real-registration"><label>Nome completo<input class="control" name="name" autocomplete="name" minlength="2" maxlength="80" required></label><label>E-mail<input class="control" type="email" name="email" autocomplete="email" required></label>${password("password", "Senha", "new-password")}<p class="hint">Use pelo menos 8 caracteres.</p>${password("passwordConfirmation", "Confirmação da senha", "new-password")}<label class="check-label"><input type="checkbox" name="acceptTerms" required><span>Li e aceito os <a href="#termos" data-legal="termos">Termos de Uso</a>.</span></label><label class="check-label"><input type="checkbox" name="acceptPrivacy" required><span>Li a <a href="#privacidade" data-legal="privacidade">Política de Privacidade</a>.</span></label><p class="form-error" role="alert"></p><button class="btn primary" type="submit">Criar conta</button><p class="auth-footer">Já tem conta? <a href="#login">Entrar</a></p>${localPreview ? '<p class="auth-footer">Representa um negócio pet? <a href="#cadastro-empresa">Cadastre sua empresa</a></p>' : ""}${localPreview ? '<p class="hint">Sua conta e seus dados ficam armazenados neste navegador, sem sincronização entre dispositivos. Use uma senha exclusiva para o BuscaPet.</p>' : ""}</form>`);
@@ -843,7 +845,8 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
   }
   function verifyEmail() {
     if (localPreview) return authPage("Conta criada", "Seu cadastro foi concluído. Entre com seu e-mail e senha.", '<a class="btn primary" href="#login">Ir para o login</a>');
-    authPage("Confirme seu e-mail", "Abra a mensagem de confirmação enviada para seu endereço de e-mail.", `<p class="notice">Não encontrou a mensagem? Confira a caixa de spam ou solicite outro envio.</p><div class="actions"><button class="btn secondary" data-action="resend-email">Reenviar confirmação</button><a class="btn primary" href="#login">Voltar ao login</a></div>`);
+    // Igual para conta nova ou existente: a tela não revela cadastros nem afirma um envio que pode não ter ocorrido.
+    authPage("Confirme seu e-mail", "Se este for um cadastro novo, você receberá um link para ativar a conta.", `<p class="notice"><strong>Já tem conta com este e-mail?</strong> Nesse caso, nenhuma mensagem é enviada: entre ou recupere a senha.</p><form class="form auth-form" id="real-resend"><p class="hint">Não recebeu? Confira a caixa de spam ou peça outro envio.</p><label>E-mail<input class="control" type="email" name="email" autocomplete="email" value="${esc(user()?.email || verificationEmail)}" required></label><p class="form-error" role="alert"></p><p class="form-success" role="status"></p><button class="btn secondary" type="submit">Reenviar confirmação</button></form><div class="actions"><a class="btn primary" href="#login">Voltar ao login</a><a class="btn secondary" href="#esqueci-senha">Recuperar senha</a></div>`);
   }
   async function pets(ticket) {
     const rows = await D.listOwnPets();
@@ -1650,7 +1653,10 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
         // its initialization and remove the one-time callback marker.
         const cleanUrl = new URL(location.href);
         cleanUrl.searchParams.delete("auth");
-        cleanUrl.hash = A.getSession() ? "home" : "login";
+        const confirmed = !callbackFailed && Boolean(A.getSession());
+        if (callbackFailed) notice = "O link de confirmação é inválido ou expirou. Entre na conta ou peça um novo link.";
+        if (confirmed) message("E-mail confirmado. Sua conta está ativa.");
+        cleanUrl.hash = confirmed ? "home" : "login";
         history.replaceState({}, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
         void render();
         return;
@@ -1962,7 +1968,7 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
           notice = `Conta criada! Anote seu código de recuperação (exibido apenas agora): ${result.recoveryCode}. Faça login para continuar.`;
           navigate("#login");
         } else {
-          notice = result.needsEmailConfirmation ? "Confira seu e-mail para ativar a conta." : "Conta criada.";
+          notice = result.needsEmailConfirmation ? "Cadastro recebido. Siga as instruções para ativar a conta." : "Conta criada.";
           navigate(result.needsEmailConfirmation ? "#verificar-email" : "#painel-tutor");
         }
       } else if (form.id === "real-forgot") {
@@ -1974,6 +1980,11 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
           await A.requestPasswordReset(formValue(form, "email"));
           form.querySelector(".form-success").textContent = "Se houver uma conta para este e-mail, as instruções foram enviadas.";
         }
+      } else if (form.id === "real-resend") {
+        const status = form.querySelector(".form-success");
+        status.textContent = "";
+        await A.resendVerification(formValue(form, "email"));
+        status.textContent = "Se houver um cadastro pendente para este e-mail, enviamos um novo link.";
       } else if (form.id === "real-reset") {
         await A.updatePassword(formValue(form, "password"), formValue(form, "passwordConfirmation"));
         const cleanUrl = new URL(location.href);
@@ -2362,11 +2373,7 @@ import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlert
         message("Foto removida.");
         void render();
       }
-      else if (action === "resend-email") {
-        const email = user()?.email || verificationEmail;
-        if (email) await A.resendVerification(email);
-        message("Se houver uma conta pendente, a confirmação será reenviada.");
-      } else if (action === "delete-pet") confirmDialog("Excluir animal?", "O vínculo com alertas existentes poderá ser removido. Esta ação não pode ser desfeita.", "confirm-delete-pet", target.dataset.id);
+      else if (action === "delete-pet") confirmDialog("Excluir animal?", "O vínculo com alertas existentes poderá ser removido. Esta ação não pode ser desfeita.", "confirm-delete-pet", target.dataset.id);
       else if (action === "confirm-delete-pet") {
         await D.deletePet(target.dataset.id);
         document.querySelector("#real-dialog").close();

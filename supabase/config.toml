@@ -166,6 +166,8 @@ additional_redirect_urls = [
   "http://127.0.0.1:3000/?auth=reset",
   "http://localhost:3000/?auth=confirm",
   "http://localhost:3000/?auth=reset",
+  "http://127.0.0.1:5177/?auth=confirm",
+  "http://127.0.0.1:5177/?auth=reset",
   "http://127.0.0.1:5173/?auth=confirm",
   "http://127.0.0.1:5173/?auth=reset",
   "http://localhost:5173/?auth=confirm",
@@ -269,7 +271,8 @@ otp_expiry = 3600
 # Allow/disallow new user signups via SMS to your project.
 enable_signup = false
 # If enabled, users need to confirm their phone number before signing in.
-enable_confirmations = false
+# Igual à produção: com false, o cadastro repetido responde 422 em vez do 200 sem envio.
+enable_confirmations = true
 # Template for sending OTP to users
 template = "Your code is {{ .Code }}"
 # Controls the minimum amount of time that must pass before sending another sms otp.

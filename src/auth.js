@@ -31,6 +31,18 @@
     const copy = (value) => value == null ? null : JSON.parse(JSON.stringify(value));
     const normalizedEmail = V.normalizeEmail;
     const authError = (code, message, details = {}) => Object.assign(Error(message), { code, ...details });
+    // Falhas de envio chegam em inglês e nunca podem parecer um envio concluído.
+    const mailError = (error, fallback) => {
+      if (error.status === 429 || /rate_limit/.test(error.code || ""))
+        return authError("RATE_LIMIT", "Muitas solicitações de e-mail. Aguarde alguns minutos e tente novamente.");
+      if (error.code === "email_address_not_authorized" || /error sending/i.test(error.message || ""))
+        return authError("EMAIL_DELIVERY", "Não foi possível enviar o e-mail agora. Nenhuma mensagem foi enviada; tente novamente em alguns minutos.");
+      if (error.code === "email_address_invalid")
+        return authError("INVALID_EMAIL", "Este endereço de e-mail não foi aceito. Confira e tente novamente.");
+      if (error.code === "weak_password")
+        return authError("WEAK_PASSWORD", "Escolha uma senha mais forte.");
+      return authError(error.code || "SUPABASE_ERROR", fallback);
+    };
     const comparableUser = (value) => value && JSON.stringify({
       id: value.id, email: value.email, roles: [...value.roles].sort(), activeRole: value.activeRole,
       status: value.status, partnerStatus: value.partner?.status || null,
@@ -230,10 +242,12 @@
         if (result.error) {
           if (["user_already_exists", "email_exists"].includes(result.error.code))
             throw authError("EMAIL_IN_USE", "Se este e-mail já estiver cadastrado, entre ou recupere sua senha.");
-          throw authError(result.error.code || "SIGNUP_ERROR", result.error.message);
+          throw mailError(result.error, "Não foi possível concluir o cadastro agora. Tente novamente.");
         }
         if (!result.data.user) throw authError("SIGNUP_ERROR", "Não foi possível concluir o cadastro.");
-        pendingWrite({
+        // Conta já confirmada: o Auth devolve uma identidade fictícia e não envia e-mail.
+        const repeated = !result.data.session && result.data.user.identities?.length === 0;
+        if (!repeated) pendingWrite({
           userId: result.data.user.id,
           email: validation.email,
           roles: validation.roles,
@@ -291,7 +305,7 @@
       try { cleanEmail = V.email(email); } catch (error) { throw authError("INVALID_EMAIL", error.message); }
       const redirectTo = `${location.origin}${location.pathname}?auth=reset`;
       const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, { redirectTo });
-      if (error) throw authError(error.code || "RESET_ERROR", "Não foi possível solicitar a recuperação agora. Tente novamente.");
+      if (error) throw mailError(error, "Não foi possível solicitar a recuperação agora. Tente novamente.");
       return { message: "Se houver uma conta vinculada a esse e-mail, enviaremos as instruções para redefinir a senha." };
     }
     async function updatePassword(password, confirmation) {
@@ -338,9 +352,10 @@
     async function resendVerification(email) {
       let cleanEmail;
       try { cleanEmail = V.email(email); } catch (error) { throw authError("INVALID_EMAIL", error.message); }
-      unwrap(await supabase.auth.resend({ type: "signup", email: cleanEmail,
+      const { error } = await supabase.auth.resend({ type: "signup", email: cleanEmail,
         options: { emailRedirectTo: `${location.origin}${location.pathname}?auth=confirm` },
-      }), "Não foi possível reenviar o e-mail agora.");
+      });
+      if (error) throw mailError(error, "Não foi possível reenviar o e-mail agora. Tente novamente.");
       return { message: "Se o cadastro estiver pendente, enviaremos outro e-mail de confirmação." };
     }
     async function refresh() {

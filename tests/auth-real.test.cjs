@@ -15,7 +15,7 @@ function storage() {
   };
 }
 
-function boot({ initialSession = null, confirmationRequired = false, status = "active" } = {}) {
+function boot({ initialSession = null, confirmationRequired = false, status = "active", signUpResult = null, resendResult = null, resetResult = null } = {}) {
   const calls = [];
   const user = {
     id: "00000000-0000-4000-8000-000000000001",
@@ -48,6 +48,7 @@ function boot({ initialSession = null, confirmationRequired = false, status = "a
       },
       async signUp({ email, password, options }) {
         calls.push(["signUp", { email, passwordLength: password.length, options }]);
+        if (signUpResult) return signUpResult;
         session = confirmationRequired ? null : makeSession(user);
         if (session) authCallback("SIGNED_IN", session);
         return { data: { user, session }, error: null };
@@ -60,10 +61,11 @@ function boot({ initialSession = null, confirmationRequired = false, status = "a
       },
       async resetPasswordForEmail(email, options) {
         calls.push(["reset", { email, options }]);
+        if (resetResult) return resetResult;
         return { data: {}, error: null };
       },
       async updateUser(input) { calls.push(["updateUser", input]); return { data: { user }, error: null }; },
-      async resend(input) { calls.push(["resend", input]); return { data: {}, error: null }; },
+      async resend(input) { calls.push(["resend", input]); if (resendResult) return resendResult; return { data: {}, error: null }; },
     },
     from(table) {
       const state = { table, operation: "select", payload: null };
@@ -145,6 +147,43 @@ test("cadastro com confirmação não inventa sessão e conclui opções após l
   assert.equal(account.activeRole, "colaborador");
   assert.equal(calls.some((call) => call[0] === "insert" && call[1] === "user_roles"), true);
   assert.equal(calls.some((call) => call[0] === "rpc" && call[1] === "switch_active_role"), true);
+});
+
+const registration = {
+  name: "Pessoa Teste", email: "pessoa@example.com",
+  password: "senha válida", passwordConfirmation: "senha válida",
+  roles: ["tutor"], activeRole: "tutor", acceptTerms: true, acceptPrivacy: true,
+};
+const PENDING = "buscapet.auth.pending-onboarding.v1";
+
+test("cadastro repetido não substitui o pedido pendente pela identidade fictícia do Supabase", async () => {
+  // Para um e-mail já confirmado, o Auth responde 200 com identities vazio e não envia mensagem.
+  const { A, localStorage } = boot({ signUpResult: { error: null, data: { session: null,
+    user: { id: "00000000-0000-4000-8000-00000000ffff", email: "pessoa@example.com", identities: [] } } } });
+  await A.ready;
+  localStorage.setItem(PENDING, "anterior");
+  const created = await A.signUp(registration);
+  assert.equal(created.needsEmailConfirmation, true);
+  assert.equal(localStorage.getItem(PENDING), "anterior");
+});
+
+for (const [label, error, code, text] of [
+  ["falha do SMTP", { status: 500, code: "unexpected_failure", message: "Error sending confirmation email" }, "EMAIL_DELIVERY", /não foi possível enviar o e-mail/i],
+  ["remetente padrão sem permissão", { status: 400, code: "email_address_not_authorized", message: "Email address not authorized" }, "EMAIL_DELIVERY", /não foi possível enviar o e-mail/i],
+  ["limite de envio", { status: 429, code: "over_email_send_rate_limit", message: "email rate limit exceeded" }, "RATE_LIMIT", /aguarde/i],
+]) test("cadastro, reenvio e recuperação informam em português: " + label, async () => {
+  const result = { data: { user: null, session: null }, error };
+  const { A } = boot({ signUpResult: result, resendResult: result, resetResult: result });
+  await A.ready;
+  for (const attempt of [() => A.signUp(registration), () => A.resendVerification("pessoa@example.com"),
+    () => A.requestPasswordReset("pessoa@example.com")])
+    await assert.rejects(attempt, (failure) => failure.code === code && text.test(failure.message));
+});
+
+test("endereço recusado pelo Auth não expõe a mensagem original em inglês", async () => {
+  const { A } = boot({ signUpResult: { data: {}, error: { status: 400, code: "email_address_invalid", message: "Email address is invalid" } } });
+  await A.ready;
+  await assert.rejects(A.signUp(registration), { code: "INVALID_EMAIL", message: "Este endereço de e-mail não foi aceito. Confira e tente novamente." });
 });
 
 test("parceiro permanece pendente e não recebe o papel por cadastro", async () => {
