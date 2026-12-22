@@ -9,7 +9,7 @@ A mesma interface funciona em dois modos:
 | **Apresentação** | `localStorage` e `IndexedDB` do navegador | Demonstração acadêmica, sem servidor. É a versão publicada em https://busca-pet-delta.vercel.app/ |
 | **Conectado** | Supabase Auth, PostgreSQL com RLS e Storage privado | Contas reais e dados compartilhados. Homologado somente em ambiente local descartável; não está publicado |
 
-A V2 é desenvolvida na branch `desenvolvimento-v2`. A produção é publicada pela Vercel a partir de `apresentacao-contas-2026-11-19`, sempre no modo apresentação.
+A V2 é desenvolvida na branch `desenvolvimento-v2`. A produção usa a branch `apresentacao-contas-2026-11-19`, no modo apresentação. O merge nela gera apenas uma prévia na Vercel; para publicar, crie um deploy de produção a partir desse commit.
 
 ## Funcionalidades
 
