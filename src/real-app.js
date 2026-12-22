@@ -5,13 +5,15 @@ import { localServices, mapUrl, nearbyMapUrl, findNearbyServices } from "./nearb
 import { drawPoster } from "./pet-poster.js";
 import { createAlertPhotoLoader } from "./alert-photo-loader.js";
 import { renderHeaderNavigation, closeDesktopMenus, handleDesktopMenuClick } from "./header-navigation.js";
-import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, renderAlertCard } from "./account-views.js";
+import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlertCard } from "./account-views.js";
 
 (() => {
   "use strict";
   const A = window.BPAuth;
   const D = window.BPRemoteStore;
   const localPreview = Boolean(window.BPLocalPreview?.active);
+  const tutorCare = typeof D.getPetCard === "function" && typeof D.listCareEvents === "function";
+  const favoritesEnabled = typeof D.listFavoriteIds === "function" && typeof D.setFavorite === "function";
   const assessmentMode = Boolean(window.BPLocalPreview?.assessmentMode);
   const returnKey = assessmentMode ? "bp.real.evaluation.returnTo" : "bp.real.returnTo";
   const Drafts = window.BPDrafts;
@@ -232,9 +234,12 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     if (dialog?.open && dialog.getAttribute("aria-labelledby") === "legal-dialog-title" && history.state?.bpLegal) history.back();
     else dialog?.close();
   }
+  // Uma troca de hash já agendada não pode renderizar a mesma tela duas vezes:
+  // a segunda passagem apagaria o aviso exibido e o que o usuário digitou.
+  let pendingHash = "";
   function navigate(hash) {
-    if (location.hash === hash) void render();
-    else location.hash = hash;
+    if (location.hash !== hash) { pendingHash = hash; location.hash = hash; }
+    else if (pendingHash !== hash) void render();
   }
   function mount() {
     document.body.classList.add("bp-real-app");
@@ -264,7 +269,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     const business = localPreview && logged && user()?.activeRole === "parceiro";
     const admin = window.BPPermissions?.can("viewAdminDashboard");
     const moderator = window.BPPermissions?.can("moderate");
-    renderHeaderNavigation({ logged, tutor, business, admin, moderator, localPreview, route, icon });
+    renderHeaderNavigation({ logged, tutor, business, admin, moderator, localPreview, favoritesEnabled, route, icon });
     closeMobileMenu();
   }
   function closeMobileMenu(focus = false) {
@@ -415,7 +420,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   }
 
   function registeredBusinessCard(item) {
-    const phone = String(item.phone || "").replace(/\\D/g, "");
+    const phone = String(item.phone || "").replace(/\D/g, "");
     const address = [item.address, item.region, item.city].filter(Boolean).join(", ");
     const search = [item.name, item.category, item.description, item.region, item.city].join(" ").toLocaleLowerCase("pt-BR");
     return `<article class="service-card" data-registered-business data-search="${esc(search)}"><span class="tag">${esc(businessKinds[item.category] || "Serviços pet")}</span><h3>${esc(item.name)}</h3><p>${esc(item.description)}</p><p>${esc(address)}</p><div class="actions"><a class="btn primary small" href="#empresa/${esc(item.id)}">Ver perfil</a>${item.assessment_record ? "" : `<a class="btn secondary small" href="${esc(mapUrl(address))}" target="_blank" rel="noopener noreferrer">Ver endereço</a>`}${phone && !item.assessment_record ? `<a class="btn secondary small" href="tel:+${esc(phone)}">Ligar</a><a class="btn secondary small" href="https://wa.me/${esc(phone)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ""}${item.website ? `<a class="btn plain small" href="${esc(item.website)}" target="_blank" rel="noopener noreferrer">Site</a>` : ""}</div></article>`;
@@ -443,7 +448,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     if (ticket !== generation) return;
     if (!item) return unavailable("Empresa indisponível");
     const address = [item.address, item.region, item.city].filter(Boolean).join(", ");
-    const phone = String(item.phone || "").replace(/\\D/g, "");
+    const phone = String(item.phone || "").replace(/\D/g, "");
     setPage(shell(item.name, businessKinds[item.category] || "Serviços para pets",
       `<a class="back-link" href="#services">‹ Voltar à Rede de Apoio</a><section class="support-directory"><span class="tag">Cadastro comercial aprovado</span><h2>Sobre a empresa</h2><p>${esc(item.description)}</p><h2>Onde encontrar</h2><p>${esc(address)}</p><div class="actions">${item.assessment_record ? `<p class="hint">Endereço aproximado para avaliação; contato externo indisponível.</p>` : `<a class="btn primary" href="${esc(mapUrl(address))}" target="_blank" rel="noopener noreferrer">Ver no mapa</a>`}${phone && !item.assessment_record ? `<a class="btn secondary" href="tel:+${esc(phone)}">Ligar</a><a class="btn secondary" href="https://wa.me/${esc(phone)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ""}${item.website ? `<a class="btn secondary" href="${esc(item.website)}" target="_blank" rel="noopener noreferrer">Site da empresa</a>` : ""}</div><p class="hint">O BuscaPet divulga os dados comerciais fornecidos pelo responsável e aprovados para exibição. Confirme serviços, disponibilidade e endereço diretamente com o estabelecimento.</p></section>`, true), item.name);
   }
@@ -519,7 +524,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     });
     requestAnimationFrame(() => pointPicker?.invalidateSize());
   }
-  const alertCard = item => renderAlertCard(item,{types,states,esc,icon,fmtDate,url,localPreview,favoriteIds});
+  const alertCard = item => renderAlertCard(item,{types,states,esc,icon,fmtDate,url,localPreview,favoriteIds,favoritesEnabled});
   function resultCountText(count) {
     return `${count} ${count === 1 ? "alerta encontrado" : "alertas encontrados"}`;
   }
@@ -573,19 +578,29 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     const row = await D.getOccurrence(id);
     if (ticket !== generation) return;
     if (!row) return unavailable("Alerta indisponível");
+    if (!localPreview) {
+      const details = await D.getOccurrenceAnimalDetails(id);
+      if (ticket !== generation) return;
+      if (details) row.found_traits = details;
+    }
     const mine = row.is_owner === true;
     const searchActive = row.status === "active" && row.visibility === "public";
     const canReport = searchActive && (!mine || localPreview);
     const canSight = canReport && row.type === "lost";
-    const contactAvailable = localPreview && row.status === "active" && row.visibility === "public"
-      && row.contact_enabled && /^55\d{10,11}$/.test(row.contact_whatsapp || "") && !mine;
+    let contactAvailable = searchActive && !mine && (localPreview
+      ? row.contact_enabled && /^55\d{10,11}$/.test(row.contact_whatsapp || "")
+      : Boolean(user()));
+    if (contactAvailable && !localPreview) {
+      contactAvailable = await D.hasOccurrenceContact(id).catch(() => false);
+      if (ticket !== generation) return;
+    }
     const contactAction = contactAvailable
       ? `<a class="btn primary" href="${url("contato", id)}">${row.type === "lost" ? "Tenho informações · Contatar tutor" : "É meu animal · Entrar em contato"}</a>` : "";
     const nextStates = row.status === "active" ? ["located", "reunited", "closed"] : ["active"];
     const reportLink = canReport
       ? `<a class="btn secondary" href="${url("denunciar", id)}">${user() ? "Denunciar alerta" : "Entrar para denunciar"}</a>`
       : "";
-    setPage(shell(types[row.type], `${row.city} · ${row.region}`, `<a class="back-link" href="#home">‹ Voltar aos alertas</a><div class="detail-layout"><div><div id="real-photo-gallery" class="detail-photo"><span class="photo-placeholder">${icon("paw")}<small>Sem foto</small></span></div></div><div><div class="fact-line"><span class="tag">${row.type === "found" && row.status === "active" ? "Aguardando responsável" : states[row.status]}</span><span class="tag">${row.visibility === "public" ? "Público" : row.visibility === "private" ? "Não publicado" : "Em análise"}</span></div><div class="detail"><div><span class="ico">${icon("pin")}</span><p><small>Local aproximado</small><b>${esc(row.region)} · ${esc(row.city)}</b><small>${esc(row.public_reference || "Sem referência adicional")}</small></p></div><div><span class="ico">${icon("calendar")}</span><p><small>${row.type === "found" ? "Encontrado em" : "Visto em"}</small><b>${fmtDate(row.last_seen_at, true)}</b></p></div></div>${searchActive && row.type === "lost" ? rewardMarkup(row,{esc,icon}) : ""}${searchActive && row.type === "found" ? `<div class="notice"><strong>Animal encontrado · aguardando identificação</strong><p>${mine ? "Mantenha o contato atualizado e confirme a identidade do tutor antes da entrega." : "Se este animal for seu, entre em contato com quem o encontrou e confirme a identidade com informações ou fotos anteriores."}</p>${!contactAvailable && !mine ? "<p>O responsável ainda não disponibilizou um contato autorizado.</p>" : ""}</div>` : ""}${row.status !== "active" ? `<div class="notice" role="status"><strong>Busca encerrada: ${esc(states[row.status])}</strong><p>Este alerta não recebe novos avistamentos ou contatos. O histórico permanece disponível.</p></div>` : ""}${row.type === "found" && row.found_traits ? `<h2 class="section-heading">Características</h2><p class="desc">${esc([species[row.found_traits.species],{small:"Porte pequeno",medium:"Porte médio",large:"Porte grande"}[row.found_traits.size],{female:"Fêmea",male:"Macho"}[row.found_traits.sex],row.found_traits.breed,row.found_traits.coat_description].filter(Boolean).join(" · ") || "Não identificadas")}</p>` : ""}<h2 class="section-heading">Descrição</h2><p class="desc">${esc(row.description)}</p><div class="actions">${localPreview && row.visibility === "public" ? favoriteButton(id,favoriteIds.has(id),{esc,icon}) : ""}<a class="btn secondary" href="${url("mapa", id)}">${icon("map")}Ver no mapa</a>${localPreview && searchActive ? `<a class="btn secondary" href="${url("cartaz", id)}">Criar cartaz</a>` : ""}${localPreview && row.visibility === "public" && row.status === "active" ? `<a class="btn secondary" href="${url("semelhantes", id)}">Possíveis correspondências</a>` : ""}${canSight ? `<a class="btn primary" href="${url("avistamento", id)}">${user() ? "Registrar avistamento" : "Entrar para registrar avistamento"}</a>` : ""}${reportLink}${contactAction}${mine ? `<a class="btn secondary" href="${url("editar", id)}">Editar alerta</a><a class="btn secondary" href="${url("painel-tutor")}">Minha área</a>` : ""}</div>${mine && row.visibility !== "under_review" ? `<div class="actions" aria-label="Alterar situação do alerta">${nextStates.map((state) => `<button class="btn secondary small" data-action="status" data-id="${esc(id)}" data-status="${state}">Marcar: ${states[state]}</button>`).join("")}</div>` : ""}</div></div><section id="real-sightings" aria-label="Avistamentos autorizados"></section>`, false), "Detalhes do alerta");
+    setPage(shell(types[row.type], `${row.city} · ${row.region}`, `<a class="back-link" href="#home">‹ Voltar aos alertas</a><div class="detail-layout"><div><div id="real-photo-gallery" class="detail-photo"><span class="photo-placeholder">${icon("paw")}<small>Sem foto</small></span></div></div><div><div class="fact-line"><span class="tag">${row.type === "found" && row.status === "active" ? "Aguardando responsável" : states[row.status]}</span><span class="tag">${row.visibility === "public" ? "Público" : row.visibility === "private" ? "Não publicado" : "Em análise"}</span></div><div class="detail"><div><span class="ico">${icon("pin")}</span><p><small>Local aproximado</small><b>${esc(row.region)} · ${esc(row.city)}</b><small>${esc(row.public_reference || "Sem referência adicional")}</small></p></div><div><span class="ico">${icon("calendar")}</span><p><small>${row.type === "found" ? "Encontrado em" : "Visto em"}</small><b>${fmtDate(row.last_seen_at, true)}</b></p></div></div>${searchActive && row.type === "lost" ? rewardMarkup(row,{esc,icon}) : ""}${searchActive && row.type === "found" ? `<div class="notice"><strong>Animal encontrado · aguardando identificação</strong><p>${mine ? "Mantenha o contato atualizado e confirme a identidade do tutor antes da entrega." : "Se este animal for seu, entre em contato com quem o encontrou e confirme a identidade com informações ou fotos anteriores."}</p>${!contactAvailable && !mine ? `<p>${user() ? "Não há contato autorizado disponível no momento." : "Entre na sua conta para verificar se há contato autorizado."}</p>` : ""}</div>` : ""}${row.status !== "active" ? `<div class="notice" role="status"><strong>Busca encerrada: ${esc(states[row.status])}</strong><p>Este alerta não recebe novos avistamentos ou contatos. O histórico permanece disponível.</p></div>` : ""}${row.found_traits ? `<h2 class="section-heading">Características</h2><p class="desc">${esc([row.found_traits.pet_name,species[row.found_traits.species],{small:"Porte pequeno",medium:"Porte médio",large:"Porte grande"}[row.found_traits.size],{female:"Fêmea",male:"Macho"}[row.found_traits.sex],row.found_traits.breed,row.found_traits.coat_description].filter(Boolean).join(" · ") || "Não identificadas")}</p>` : ""}<h2 class="section-heading">Descrição</h2><p class="desc">${esc(row.description)}</p><div class="actions">${favoritesEnabled && row.visibility === "public" ? favoriteButton(id,favoriteIds.has(id),{esc,icon}) : ""}<a class="btn secondary" href="${url("mapa", id)}">${icon("map")}Ver no mapa</a>${localPreview && searchActive ? `<a class="btn secondary" href="${url("cartaz", id)}">Criar cartaz</a>` : ""}${localPreview && row.visibility === "public" && row.status === "active" ? `<a class="btn secondary" href="${url("semelhantes", id)}">Possíveis correspondências</a>` : ""}${canSight ? `<a class="btn primary" href="${url("avistamento", id)}">${user() ? "Registrar avistamento" : "Entrar para registrar avistamento"}</a>` : ""}${reportLink}${contactAction}${mine ? `<a class="btn secondary" href="${url("editar", id)}">Editar alerta</a><a class="btn secondary" href="${url("painel-tutor")}">Minha área</a>` : ""}</div>${mine && row.visibility !== "under_review" ? `<div class="actions" aria-label="Alterar situação do alerta">${nextStates.map((state) => `<button class="btn secondary small" data-action="status" data-id="${esc(id)}" data-status="${state}">Marcar: ${states[state]}</button>`).join("")}</div>` : ""}</div></div><section id="real-sightings" aria-label="Avistamentos autorizados"></section>`, false), "Detalhes do alerta");
     if (localPreview && row.visibility === "under_review") {
       const visibility = document.querySelector(".detail-layout .fact-line .tag:nth-child(2)");
       if (visibility) visibility.textContent = "Oculta para moderação";
@@ -663,16 +678,21 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     if (ranked.length) void showAlertPhotos(ranked.map(({ occurrence }) => occurrence), ticket);
   }
   async function contactPage(id, ticket) {
-    if (!localPreview || !UUID.test(id)) return unavailable("Contato indisponível");
+    if (!UUID.test(id) || (!localPreview && !user())) return unavailable("Contato indisponível");
     const occurrence = await D.getOccurrence(id);
     if (ticket !== generation) return;
     if (!occurrence || occurrence.visibility !== "public" || occurrence.status !== "active")
       return unavailable("Contato indisponível");
-    if (!occurrence.contact_enabled || !/^55\d{10,11}$/.test(occurrence.contact_whatsapp || ""))
+    const mine = occurrence.is_owner === true || occurrence.owner_id === user()?.id;
+    const authorized = localPreview
+      ? occurrence.contact_enabled && /^55\d{10,11}$/.test(occurrence.contact_whatsapp || "")
+      : mine || await D.hasOccurrenceContact(id);
+    if (ticket !== generation) return;
+    if (!authorized)
       return setPage(shell("Contato indisponível", "O responsável não habilitou contato direto para este alerta.",
         `<a class="btn secondary" href="${url("pet", id)}">Voltar ao alerta</a>`, true));
-    if (occurrence.owner_id === user()?.id)
-      return setPage(shell("Este alerta é seu", "Seu WhatsApp está habilitado para receber pistas.",
+    if (mine)
+      return setPage(shell("Este alerta é seu", "Gerencie a autorização de contato na edição do alerta.",
         `<a class="btn secondary" href="${url("pet", id)}">Voltar ao alerta</a>`, true));
     if (occurrence.type === "found") {
       return setPage(shell("É meu animal", "Confirme a identidade do animal com quem o encontrou.", `<a class="back-link" href="${url("pet", id)}">‹ Voltar ao alerta</a><form class="form form-page" id="real-contact-form" data-id="${esc(id)}"><label>Seu nome *<input class="control" name="claim_name" minlength="2" maxlength="80" required></label><label>Como você reconheceu o animal? *<textarea class="control" name="description" minlength="20" maxlength="600" required placeholder="Informe características que só o responsável conhece."></textarea></label><label class="check-label"><input type="checkbox" name="real_information" required><span>Confirmo que sou o tutor ou estou autorizado a contatar o responsável pelo animal.</span></label><input type="text" name="website" tabindex="-1" autocomplete="off" hidden><p class="hint">Não informe documentos, endereço residencial ou dados bancários. Combine a entrega em local seguro e apresente fotos anteriores, se necessário.</p><p class="form-error" role="alert"></p><button type="submit" class="btn primary">Preparar mensagem ao responsável</button></form><div id="contact-result" role="status" aria-live="polite"></div>`, true), "Contato do tutor");
@@ -754,7 +774,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       const locations = new Map(proposed.map((point) => [point.sighting_id, point]));
       target.innerHTML = `<h2 class="section-heading">${mine ? "Avistamentos recebidos" : "Avistamentos"} (${rows.length})</h2>${mine ? `<p class="hint">${searchActive ? "Relatos pendentes precisam de revisão. Se houver uma região marcada, você pode aprovar e publicar no mapa em uma única etapa." : "Histórico de avistamentos. A revisão e novas publicações ficam bloqueadas enquanto a busca estiver inativa."}</p>` : `<p class="hint">Acompanhe seus relatos e as regiões já autorizadas pelo tutor.</p>`}${rows.length ? `<div class="timeline">${rows.map((row) => {
         const point = locations.get(row.id);
-        return `<article><b>${esc(row.area_description)}</b><p>${esc(row.description)}</p>${row.direction ? `<p>Direção informada: ${esc(row.direction)}</p>` : ""}<small>${fmtDate(row.observed_at, true)} · ${row.status === "pending" ? "Aguardando revisão" : row.status === "reviewed" ? "Revisado" : "Rejeitado"}</small>${point ? `<p class="hint">Região proposta para publicação: ${esc(point.public_description)}. ${point.approved_by_tutor ? "Divulgação autorizada." : "Ainda não divulgada."}</p>` : `<p class="hint">Sem região marcada no mapa.</p>`}<div class="actions">${mine && searchActive && localPreview && point && row.status === "pending" ? `<button type="button" class="btn primary small" data-action="approve-sighting-region" data-id="${esc(row.id)}">Aprovar e publicar no mapa</button>` : ""}${mine && searchActive && row.status === "pending" ? `<button type="button" class="btn secondary small" data-action="review-sighting" data-id="${esc(row.id)}" data-status="reviewed">Marcar como revisado</button><button type="button" class="btn secondary small" data-action="review-sighting" data-id="${esc(row.id)}" data-status="rejected">Rejeitar relato</button>` : ""}${mine && row.status === "reviewed" && point && (searchActive || point.approved_by_tutor) ? `<button type="button" class="btn secondary small" data-action="publish-sighting" data-id="${esc(row.id)}" data-approved="${!point.approved_by_tutor}">${point.approved_by_tutor ? "Retirar do mapa" : "Autorizar região no mapa"}</button>` : ""}</div></article>`;
+        return `<article><b>${esc(row.area_description)}</b><p>${esc(row.description)}</p>${row.direction ? `<p>Direção informada: ${esc(row.direction)}</p>` : ""}<small>${fmtDate(row.observed_at, true)} · ${row.status === "pending" ? "Aguardando revisão" : row.status === "reviewed" ? "Revisado" : "Rejeitado"}</small>${point ? `<p class="hint">Região proposta para publicação: ${esc(point.public_description)}. ${point.approved_by_tutor ? "Divulgação autorizada." : "Ainda não divulgada."}</p>` : `<p class="hint">Sem região marcada no mapa.</p>`}<div class="actions">${mine && searchActive && point && row.status === "pending" ? `<button type="button" class="btn primary small" data-action="approve-sighting-region" data-id="${esc(row.id)}">Aprovar e publicar no mapa</button>` : ""}${mine && searchActive && row.status === "pending" ? `<button type="button" class="btn secondary small" data-action="review-sighting" data-id="${esc(row.id)}" data-status="reviewed">Marcar como revisado</button><button type="button" class="btn secondary small" data-action="review-sighting" data-id="${esc(row.id)}" data-status="rejected">Rejeitar relato</button>` : ""}${mine && row.status === "reviewed" && point && (searchActive || (localPreview && point.approved_by_tutor)) ? `<button type="button" class="btn secondary small" data-action="publish-sighting" data-id="${esc(row.id)}" data-approved="${!point.approved_by_tutor}">${point.approved_by_tutor ? "Retirar do mapa" : "Autorizar região no mapa"}</button>` : ""}</div></article>`;
       }).join("")}</div>` : '<p class="hint">Nenhum avistamento disponível.</p>'}`;
     } catch (error) { if(ticket === generation) { const target=document.querySelector("#real-sightings"); if(target) target.innerHTML = `<h2 class="section-heading">Avistamentos</h2><p>Não foi possível consultar os relatos. Tente novamente.</p><button type="button" class="btn secondary" data-action="retry">Atualizar</button>`; } console.error("[BuscaPet][avistamentos]", { code: error?.code, cause: error?.message }); }
   }
@@ -828,7 +848,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   async function pets(ticket) {
     const rows = await D.listOwnPets();
     if (ticket !== generation) return;
-    setPage(shell("Meus animais", "Cadastre e atualize os animais sob sua responsabilidade.", `<div class="actions"><a class="btn primary" href="#novo-animal">Cadastrar animal</a><a class="btn secondary" href="#agenda">Agenda de cuidados</a></div>${rows.length ? `<div class="alert-grid">${rows.map((row) => `<article class="pet"><div class="pet-body"><span class="tag">${species[row.species]}</span><h3>${esc(row.name)}</h3><p>${esc(row.breed || "Raça não informada")}</p><div class="actions"><a class="btn secondary small" href="${url("animal", row.id)}">Ver detalhes</a><a class="btn secondary small" href="${url("editar-animal", row.id)}">Editar</a>${localPreview ? `<a class="btn secondary small" href="${url("carteirinha", row.id)}">Carteirinha</a>` : ""}</div></div></article>`).join("")}</div>` : empty("Nenhum animal cadastrado", "Comece pelo cadastro de um animal.")}`), "Meus animais");
+    setPage(shell("Meus animais", "Cadastre e atualize os animais sob sua responsabilidade.", `<div class="actions"><a class="btn primary" href="#novo-animal">Cadastrar animal</a><a class="btn secondary" href="#agenda">Agenda de cuidados</a></div>${rows.length ? `<div class="alert-grid">${rows.map((row) => `<article class="pet"><div class="pet-body"><span class="tag">${species[row.species]}</span><h3>${esc(row.name)}</h3><p>${esc(row.breed || "Raça não informada")}</p><div class="actions"><a class="btn secondary small" href="${url("animal", row.id)}">Ver detalhes</a><a class="btn secondary small" href="${url("editar-animal", row.id)}">Editar</a>${tutorCare ? `<a class="btn secondary small" href="${url("carteirinha", row.id)}">Carteirinha</a>` : ""}</div></div></article>`).join("")}</div>` : empty("Nenhum animal cadastrado", "Comece pelo cadastro de um animal.")}`), "Meus animais");
   }
   async function showPetPhotos(petId, ticket, targetId) {
     const target = document.querySelector(`#${targetId}`);
@@ -860,7 +880,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     const row = await D.getPet(id);
     if (ticket !== generation) return;
     if (!row) return unavailable("Animal indisponível");
-    setPage(shell(row.name, "Cadastro privado do animal.", `<div class="photo-gallery" id="pet-photo-gallery" data-count="0" aria-live="polite"></div><dl class="account-details"><div><dt>Espécie</dt><dd>${species[row.species]}</dd></div><div><dt>Raça</dt><dd>${esc(row.breed || "Não informada")}</dd></div><div><dt>Pelagem</dt><dd>${esc(row.coat_description || "Não informada")}</dd></div><div><dt>Características</dt><dd>${esc(row.distinctive_features || "Não informadas")}</dd></div></dl><div class="actions"><a class="btn primary" href="${url("editar-animal", id)}">Editar</a><button class="btn danger" data-action="delete-pet" data-id="${esc(id)}">Excluir animal</button>${localPreview ? `<a class="btn primary" href="${url("carteirinha", id)}">Carteirinha digital</a><a class="btn secondary" href="${url("agenda", id)}">Agenda deste animal</a>` : ""}<a class="btn secondary" href="#meus-animais">Voltar</a></div>`, true), row.name);
+    setPage(shell(row.name, "Cadastro privado do animal.", `<div class="photo-gallery" id="pet-photo-gallery" data-count="0" aria-live="polite"></div><dl class="account-details"><div><dt>Espécie</dt><dd>${species[row.species]}</dd></div><div><dt>Raça</dt><dd>${esc(row.breed || "Não informada")}</dd></div><div><dt>Pelagem</dt><dd>${esc(row.coat_description || "Não informada")}</dd></div><div><dt>Características</dt><dd>${esc(row.distinctive_features || "Não informadas")}</dd></div></dl><div class="actions"><a class="btn primary" href="${url("editar-animal", id)}">Editar</a><button class="btn danger" data-action="delete-pet" data-id="${esc(id)}">Excluir animal</button>${tutorCare ? `<a class="btn primary" href="${url("carteirinha", id)}">Carteirinha digital</a><a class="btn secondary" href="${url("agenda", id)}">Agenda deste animal</a>` : ""}<a class="btn secondary" href="#meus-animais">Voltar</a></div>`, true), row.name);
     void showPetPhotos(id, ticket, "pet-photo-gallery");
     if (localPreview) {
       const occurrences = (await D.listOwnOccurrences()).filter(item => item.pet_id === id);
@@ -875,7 +895,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     medication: "Medicamentos", other: "Outro cuidado",
   });
   async function petCardPage(id, ticket) {
-    if (!localPreview || !UUID.test(id)) return unavailable("Carteirinha indisponível");
+    if (!tutorCare || !UUID.test(id)) return unavailable("Carteirinha indisponível");
     const [pet, card] = await Promise.all([D.getPet(id), D.getPetCard(id)]);
     if (ticket !== generation) return;
     if (!pet) return unavailable("Animal indisponível");
@@ -900,7 +920,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       </form>`, true), "Carteirinha do pet");
   }
   async function careAgenda(petId, ticket) {
-    if (!localPreview) return unavailable("Agenda indisponível");
+    if (!tutorCare) return unavailable("Agenda indisponível");
     const [pets, entries] = await Promise.all([D.listOwnPets(), D.listCareEvents()]);
     if (ticket !== generation) return;
     if (petId && !pets.some((pet) => pet.id === petId)) return unavailable("Animal indisponível");
@@ -927,12 +947,17 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         </div><p class="form-error" role="alert"></p><button class="btn primary" type="submit">Salvar compromisso</button></form>` : '<p>Cadastre um animal para começar a utilizar a agenda.</p><a class="btn primary" href="#novo-animal">Cadastrar animal</a>'}
       <section aria-labelledby="care-list-title"><h2 id="care-list-title" class="section-heading">Compromissos</h2>
         ${filtered.length ? `<div class="care-list">${cards}</div>` : '<p class="hint">Nenhum cuidado registrado para este filtro.</p>'}
-      </section><p class="hint">Os compromissos ficam neste navegador. O BuscaPet não envia lembretes automáticos nesta versão.</p>`, true), "Agenda de cuidados");
+      </section><p class="hint">${localPreview ? "Os compromissos ficam neste navegador." : "Os compromissos ficam na sua conta privada."} O BuscaPet não envia lembretes automáticos nesta versão.</p>`, true), "Agenda de cuidados");
   }
   async function occurrenceForm(id, type, ticket) {
     const row = id ? await D.getOccurrence(id) : null;
     if (ticket !== generation) return;
     if (id && (!row || row.is_owner !== true)) return unavailable("Alerta indisponível");
+    if (id && !localPreview) {
+      row.contact_whatsapp = await D.getOccurrenceContact(id);
+      row.contact_enabled = Boolean(row.contact_whatsapp);
+      if (ticket !== generation) return;
+    }
     const kind = row?.type || (type === "found" ? "found" : "lost");
     const pets = kind === "lost" ? await D.listOwnPets() : [];
     const legacyPet = kind === "found" && row?.pet_id && !row.found_traits ? await D.getPet(row.pet_id) : null;
@@ -940,9 +965,9 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     if (ticket !== generation) return;
     const traitSelect = (name,label,options,value) => `<label>${label}<select class="control" name="${name}">${Object.entries(options).map(([key,title])=>`<option value="${key}" ${key === (value || "unknown") ? "selected" : ""}>${title}</option>`).join("")}</select></label>`;
     const foundFields = `<h2 class="section-heading full">Características do animal encontrado</h2>${traitSelect("found_species","Espécie",{unknown:"Não identificada",dog:"Cão",cat:"Gato",other:"Outro"},traits.species)}${traitSelect("found_size","Porte",{unknown:"Não identificado",small:"Pequeno",medium:"Médio",large:"Grande"},traits.size)}${traitSelect("found_sex","Sexo",{unknown:"Não identificado",female:"Fêmea",male:"Macho"},traits.sex)}<label>Raça (se souber)<input class="control" name="found_breed" maxlength="120" value="${esc(traits.breed || "")}"></label><label class="full">Cor e pelagem<input class="control" name="found_coat" maxlength="500" value="${esc(traits.coat_description || "")}"></label><p class="hint full">Não é necessário cadastrar este animal na sua conta. Informe apenas o que conseguiu observar.</p>`;
-    setPage(shell(id ? "Editar alerta" : types[kind], kind === "found" ? "Informe onde encontrou o animal e como o tutor poderá entrar em contato." : "Escolha um animal para reaproveitar os dados e as fotos autorizadas.", `<form class="form form-page" id="real-occurrence-form" data-id="${esc(id || "")}" data-unpublished="${row?.visibility === "private" && localPreview ? "true" : "false"}"><input type="hidden" name="type" value="${kind}"><div class="form-grid">${kind === "lost" ? `<label>Animal vinculado<select class="control" name="pet_id" id="occurrence-pet"><option value="">Sem vínculo</option>${pets.map((pet) => `<option value="${esc(pet.id)}" ${pet.id === row?.pet_id ? "selected" : ""}>${esc(pet.name)}</option>`).join("")}</select></label><p class="hint" id="occurrence-pet-hint">O animal precisa pertencer à sua conta. <a href="#novo-animal">Cadastrar animal</a></p>` : localPreview ? foundFields : ""}<label>Cidade *<input class="control" name="city" value="${esc(row?.city || "")}" maxlength="80" required></label><label>Bairro ou região *<input class="control" name="region" value="${esc(row?.region || "")}" maxlength="100" required></label><label>Referência pública aproximada<input class="control" name="public_reference" value="${esc(row?.public_reference || "")}" maxlength="200"></label><label>${kind === "found" ? "Data e hora do encontro" : "Última vez que foi visto"} *<input class="control" type="datetime-local" name="last_seen_at" value="${row?.last_seen_at ? esc(new Date(new Date(row.last_seen_at).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)) : nowLocal()}" max="${nowLocal()}" required></label>${kind === "lost" ? `<label>Recompensa opcional (R$)<input class="control" type="number" min="0" max="1000000" step="0.01" name="reward" value="${row ? (row.reward_cents / 100).toFixed(2) : ""}"></label>` : ""}<label class="full">Descrição *<textarea class="control" name="description" minlength="10" maxlength="2000" required>${esc(row?.description || "")}</textarea></label>${localPreview ? `<label class="full">${kind === "found" ? "WhatsApp para contato do tutor (obrigatório em alerta público)" : "WhatsApp para receber pistas (opcional)"}<input class="control" name="contact_whatsapp" type="tel" autocomplete="tel" inputmode="tel" maxlength="22" placeholder="(67) 99999-9999" value="${esc(row?.contact_whatsapp ? row.contact_whatsapp.replace(/^55/, "") : "")}"><span class="hint">Informe um número brasileiro com DDD. Não será mostrado diretamente na página.</span></label><label class="check-label full"><input type="checkbox" name="contact_enabled" ${row?.contact_enabled ? "checked" : ""}><span>${kind === "found" ? "Autorizo que o tutor entre em contato comigo pelo WhatsApp após preencher o formulário." : "Autorizo que pessoas com pistas reais abram uma conversa comigo pelo WhatsApp após preencher o formulário."}</span></label>` : ""}${row?.visibility === "private" && localPreview ? `<p class="hint full">Este registro ainda não foi publicado. Ao salvar, ele ficará disponível publicamente. Confira as informações antes de continuar.</p>` : ""}${kind === "lost" ? `<label class="check-label full"><input type="checkbox" name="reuse_pet_photos"><span>Adicionar fotos cadastradas do meu animal a este alerta.</span></label><p class="hint full">A confirmação associa até cinco fotos do animal a este alerta. Elas só aparecem no feed se o alerta for público.</p>` : ""}<label class="full">${id && localPreview ? "Substituir foto principal (opcional)" : kind === "found" ? "Fotos do animal encontrado (opcional)" : "Fotos do anúncio (opcional)"}<input class="control" type="file" name="photo" ${!id && localPreview ? "multiple" : ""} accept="image/jpeg,image/png,image/webp"><span class="hint">JPEG, PNG ou WebP, até 5 MiB. ${id && localPreview ? "Selecione outra foto para substituir a principal. As demais fotos serão preservadas." : "Você pode selecionar até cinco fotos. As imagens são reprocessadas para remover metadados antes do envio."}</span></label></div><label class="check-label"><input type="checkbox" name="rights" required><span>Confirmo que posso usar as informações e a foto.</span></label><p class="form-error" role="alert"></p><div class="actions"><button class="btn primary" type="submit">${row?.visibility === "private" && localPreview ? "Salvar e publicar" : id ? "Salvar alterações" : "Publicar alerta"}</button><a class="btn secondary" href="${id ? url("pet", id) : "#home"}">Cancelar</a></div></form>`, true), id ? "Editar alerta" : types[kind]);
+    setPage(shell(id ? "Editar alerta" : types[kind], kind === "found" ? "Informe onde encontrou o animal e como o tutor poderá entrar em contato." : "Escolha um animal para reaproveitar os dados e as fotos autorizadas.", `<form class="form form-page" id="real-occurrence-form" data-id="${esc(id || "")}" data-unpublished="${row?.visibility === "private" && localPreview ? "true" : "false"}"><input type="hidden" name="type" value="${kind}"><div class="form-grid">${kind === "lost" ? `<label>Animal vinculado<select class="control" name="pet_id" id="occurrence-pet" ${!localPreview ? (id ? "disabled" : "required") : ""}><option value="">${localPreview ? "Sem vínculo" : "Selecione um animal"}</option>${pets.map((pet) => `<option value="${esc(pet.id)}" ${pet.id === row?.pet_id ? "selected" : ""}>${esc(pet.name)}</option>`).join("")}</select></label><p class="hint" id="occurrence-pet-hint">O animal precisa pertencer à sua conta. <a href="#novo-animal">Cadastrar animal</a></p>` : (localPreview || !id) ? foundFields : '<p class="hint full">Características registradas na publicação; não são alteradas neste formulário.</p>'}<label>Cidade *<input class="control" name="city" value="${esc(row?.city || "")}" maxlength="80" required></label><label>Bairro ou região *<input class="control" name="region" value="${esc(row?.region || "")}" maxlength="100" required></label><label>Referência pública aproximada<input class="control" name="public_reference" value="${esc(row?.public_reference || "")}" maxlength="200"></label><label>${kind === "found" ? "Data e hora do encontro" : "Última vez que foi visto"} *<input class="control" type="datetime-local" name="last_seen_at" value="${row?.last_seen_at ? esc(new Date(new Date(row.last_seen_at).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)) : nowLocal()}" max="${nowLocal()}" required></label>${kind === "lost" ? `<label>Recompensa opcional (R$)<input class="control" type="number" min="0" max="1000000" step="0.01" name="reward" value="${row ? (row.reward_cents / 100).toFixed(2) : ""}"></label>` : ""}<label class="full">Descrição *<textarea class="control" name="description" minlength="10" maxlength="2000" required>${esc(row?.description || "")}</textarea></label><label class="full">${kind === "found" ? "WhatsApp para contato do tutor (obrigatório em alerta público)" : "WhatsApp para receber pistas (opcional)"}<input class="control" name="contact_whatsapp" type="tel" autocomplete="tel" inputmode="tel" maxlength="22" placeholder="(67) 99999-9999" value="${esc(row?.contact_whatsapp ? row.contact_whatsapp.replace(/^55/, "") : "")}"><span class="hint">Informe um número brasileiro com DDD. Disponível apenas a contas autenticadas e autorizadas.</span></label><label class="check-label full"><input type="checkbox" name="contact_enabled" ${row?.contact_enabled ? "checked" : ""}><span>${kind === "found" ? "Autorizo que o tutor entre em contato comigo pelo WhatsApp após preencher o formulário." : "Autorizo que pessoas com pistas reais abram uma conversa comigo pelo WhatsApp após preencher o formulário."}</span></label>${row?.visibility === "private" && localPreview ? `<p class="hint full">Este registro ainda não foi publicado. Ao salvar, ele ficará disponível publicamente. Confira as informações antes de continuar.</p>` : ""}${kind === "lost" ? `<label class="check-label full"><input type="checkbox" name="reuse_pet_photos"><span>Adicionar fotos cadastradas do meu animal a este alerta.</span></label><p class="hint full">A confirmação associa até cinco fotos do animal a este alerta. Elas só aparecem no feed se o alerta for público.</p>` : ""}<label class="full">${id ? "Substituir foto principal (opcional)" : kind === "found" ? "Fotos do animal encontrado (opcional)" : "Fotos do anúncio (opcional)"}<input class="control" type="file" name="photo" ${!id ? "multiple" : ""} accept="image/jpeg,image/png,image/webp"><span class="hint">JPEG, PNG ou WebP, até 5 MiB. ${id ? "Selecione outra foto para substituir a principal. As demais fotos serão preservadas." : "Você pode selecionar até cinco fotos. As imagens são reprocessadas para remover metadados antes do envio."}</span></label></div><label class="check-label"><input type="checkbox" name="rights" required><span>Confirmo que posso usar as informações e a foto.</span></label><p class="form-error" role="alert"></p><div class="actions"><button class="btn primary" type="submit">${row?.visibility === "private" && localPreview ? "Salvar e publicar" : id ? "Salvar alterações" : "Publicar alerta"}</button><a class="btn secondary" href="${id ? url("pet", id) : "#home"}">Cancelar</a></div></form>`, true), id ? "Editar alerta" : types[kind]);
     const grid = document.querySelector("#real-occurrence-form .form-grid");
-    if (grid) {
+    if (grid && (localPreview || (kind === "lost" && (!row || (row.status === "active" && row.visibility === "public"))))) {
       grid.insertAdjacentHTML("beforeend", pointPickerMarkup("occurrence", kind === "found"));
       let initial = null;
       if (id) {
@@ -956,7 +981,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         grid.querySelector('[name="location_consent"]').checked = true;
       }
     }
-    const occurrenceDraft = enableDraft(document.querySelector("#real-occurrence-form"), `occurrence-${kind}`, id || "new", ["pet_id", "city", "region", "public_reference", "last_seen_at", "reward", "description", "type", "reuse_pet_photos", "location_description", "contact_whatsapp", "contact_enabled", "found_species", "found_size", "found_sex", "found_breed", "found_coat"], row?.updated_at);
+    const occurrenceDraft = enableDraft(document.querySelector("#real-occurrence-form"), `occurrence-${kind}`, id || "new", ["pet_id", "city", "region", "public_reference", "last_seen_at", "reward", "description", "type", "reuse_pet_photos", "location_description", ...(localPreview ? ["contact_whatsapp", "contact_enabled"] : []), "found_species", "found_size", "found_sex", "found_breed", "found_coat"], row?.updated_at);
     if (occurrenceDraft.restored) {
       const status = document.querySelector("#real-occurrence-form .draft-status");
       if (status) status.textContent += " Selecione novamente a região no mapa para continuar.";
@@ -966,7 +991,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   async function dashboard(ticket) {
     const [petsResult, occurrencesResult, careResult] = await Promise.allSettled([
       D.listOwnPets(), D.listOwnOccurrences(),
-      localPreview ? D.listCareEvents() : Promise.resolve([]),
+      tutorCare ? D.listCareEvents() : Promise.resolve([]),
     ]);
     if (ticket !== generation) return;
     if (petsResult.status === "rejected") throw petsResult.reason;
@@ -976,7 +1001,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     const occurrencesAvailable = occurrencesResult.status === "fulfilled";
     const occurrences = occurrencesAvailable ? occurrencesResult.value : [];
     const active = occurrences.filter((row) => row.status === "active").length;
-    const openCare = localPreview && careResult.status === "fulfilled"
+    const openCare = tutorCare && careResult.status === "fulfilled"
       ? careResult.value.filter((entry) => !entry.completed_at).sort((a, b) => a.date.localeCompare(b.date))
       : [];
     const today = nowLocal().slice(0, 10);
@@ -986,7 +1011,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       const late = entry.date < today;
       return `<li class="dashboard-care-row"><div><strong>${esc(entry.title)}</strong><span>${esc(petNames.get(entry.pet_id) || "Meu pet")} · ${esc(careKinds[entry.category] || "Cuidado")}</span></div><div><time datetime="${esc(entry.date)}">${esc(stamp)}</time>${late ? '<small class="dashboard-care-late">Atrasado</small>' : ""}</div></li>`;
     }).join("");
-    const careMarkup = localPreview
+    const careMarkup = tutorCare
       ? `<section class="dashboard-care-panel" aria-labelledby="dashboard-care-title">
           <div class="dashboard-section-heading"><div><h2 id="dashboard-care-title">Próximos cuidados</h2><p>Veja os compromissos dos seus animais.</p></div>
           <a class="btn secondary small" href="#agenda">Abrir agenda</a></div>
@@ -1017,7 +1042,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         <a class="btn secondary" href="#publicar/lost">Meu pet sumiu</a>
         <a class="btn secondary" href="#publicar/found">Encontrei um pet</a>
         <a class="btn secondary" href="#meus-animais">Meus animais</a>
-        ${localPreview ? '<a class="btn secondary" href="#agenda">Agenda de cuidados</a><a class="btn secondary" href="#favoritos">Meus favoritos</a>' : ""}
+        ${tutorCare ? '<a class="btn secondary" href="#agenda">Agenda de cuidados</a>' : ""}${favoritesEnabled ? '<a class="btn secondary" href="#favoritos">Meus favoritos</a>' : ""}
       </div>
       <div class="dashboard-summary dashboard-summary-tutor" aria-label="Resumo da minha conta">
         ${metrics.map(([number, label]) => `<div><b>${number}</b><span>${label}</span></div>`).join("")}
@@ -1570,24 +1595,14 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       if (status) status.textContent += " Selecione novamente a região no mapa para continuar.";
     }
   }
-  function renderAccount() {
-    const current = user();
-
-    setPage(shell("Minha conta", "Dados da sua Conta BuscaPet.", `<dl class="account-details"><div><dt>Nome</dt><dd>${esc(current.name)}</dd></div><div><dt>E-mail</dt><dd>${esc(current.email)}</dd></div><div><dt>Situação</dt><dd>${current.status === "suspended" ? "Suspensa" : "Ativa"}</dd></div><div><dt>Tipo de conta</dt><dd>Conta BuscaPet</dd></div></dl><div class="actions"><a class="btn secondary" href="#esqueci-senha">Trocar senha por e-mail</a><button class="btn secondary" data-action="logout">Sair</button></div><p class="hint">As permissões sensíveis são verificadas no servidor. Recursos administrativos não são exibidos nesta versão.</p>`, true), "Minha conta");
-  }
   async function account(ticket) {
-    if(localPreview) {
-      const profile=await D.getOwnPersonalProfile();
-      if(ticket!==generation)return;
-      setPage(shell("Minha conta","Gerencie seu perfil e seus dados neste navegador.",localAccountMarkup(user(),profile,{esc,icon}),true),"Minha conta");
-      return;
-    }
-    renderAccount();
-    const current = user();
-    document.querySelector("#real-screen .account-details")?.insertAdjacentHTML("afterend", `<form class="form" id="real-account-form"><label>Nome de exibição<input class="control" name="full_name" value="${esc(current.name)}" minlength="2" maxlength="80" required></label><p class="form-error" role="alert"></p><button class="btn secondary" type="submit">Salvar nome</button></form>`);
+    const profile = await D.getOwnPersonalProfile();
+    if (ticket !== generation) return;
+    setPage(shell("Minha conta", localPreview ? "Gerencie seu perfil e seus dados neste navegador." : "Gerencie seu perfil e seus dados.",
+      accountMarkup(user(), profile, { esc, icon, local: localPreview }), true), "Minha conta");
   }
   async function favorites(ticket) {
-    if(!localPreview)return unavailable("Favoritos indisponíveis");
+    if(!favoritesEnabled)return unavailable("Favoritos indisponíveis");
     const rows=await D.listFavorites();
     if(ticket!==generation)return;
     setPage(shell("Meus favoritos","Acompanhe os alertas públicos que você salvou.",rows.length
@@ -1601,9 +1616,9 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
   function legalContent(route) {
     return {
       services: ["Rede de apoio", "Ainda não há parceiros ou serviços cadastrados para divulgação. Compartilhe apenas informações públicas dos alertas e registre pistas pelo BuscaPet."],
-      sobre: ["Sobre o BuscaPet", "O BuscaPet ajuda tutores a organizar alertas e avistamentos com localização aproximada. Os registros desta instalação ficam no navegador, sem sincronização entre dispositivos."],
+      sobre: ["Sobre o BuscaPet", "O BuscaPet ajuda tutores a organizar alertas e avistamentos com localização aproximada. " + (localPreview ? "Os registros desta instalação ficam no navegador, sem sincronização entre dispositivos." : "Os registros ficam vinculados à sua conta e podem ser acessados em outros dispositivos.")],
       termos: ["Termos de Uso", "Utilize apenas dados e imagens que você tem autorização para divulgar. Não publique informações pessoais de terceiros e não use o BuscaPet para situações de emergência."],
-      privacidade: ["Privacidade", "O BuscaPet utiliza os dados cadastrados dos animais, alertas e avistamentos para organizar as buscas. O mapa exibe apenas regiões aproximadas autorizadas. As informações cadastradas ficam salvas neste navegador e não são sincronizadas com outros dispositivos."],
+      privacidade: ["Privacidade", "O BuscaPet utiliza os dados cadastrados dos animais, alertas e avistamentos para organizar as buscas. O mapa exibe apenas regiões aproximadas autorizadas. " + (localPreview ? "As informações cadastradas ficam salvas neste navegador e não são sincronizadas com outros dispositivos." : "O cadastro dos animais e o perfil são privados; fotos e características só ficam públicas em um alerta publicado. O contato por WhatsApp é informado apenas a contas autenticadas e enquanto você autorizar.")],
     }[route];
   }
   function staticPage(route) {
@@ -1612,6 +1627,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     setPage(shell(content[0], content[1], '<a class="btn secondary" href="#home">Voltar</a>', true), content[0]);
   }
   async function render() {
+    pendingHash = "";
     const hash = currentHash(), owner = user()?.id || "guest";
     if (renderedOwner && renderedOwner !== owner) { routeDrafts.clear(); returningPet = null; }
     else rememberScreen();
@@ -1627,6 +1643,16 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     try {
       await A.ready;
       if (ticket !== generation) return;
+      if (!localPreview && new URLSearchParams(location.search).get("auth") === "confirm") {
+        // Auth owns the fragment during callback processing. Route only after
+        // its initialization and remove the one-time callback marker.
+        const cleanUrl = new URL(location.href);
+        cleanUrl.searchParams.delete("auth");
+        cleanUrl.hash = A.getSession() ? "home" : "login";
+        history.replaceState({}, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+        void render();
+        return;
+      }
       if (new URLSearchParams(location.search).get("auth") === "reset" && route !== "redefinir-senha") {
         navigate("#redefinir-senha");
         return;
@@ -1636,7 +1662,19 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         navigate("#login");
         return;
       }
-      favoriteIds = localPreview && user()?.status === "active" ? new Set(await D.listFavoriteIds()) : new Set();
+      favoriteIds = new Set();
+      if (favoritesEnabled && user()?.status === "active") {
+        const owner = user().id;
+        try {
+          const ids = await D.listFavoriteIds();
+          if (ticket !== generation || user()?.id !== owner) return;
+          favoriteIds = new Set(ids);
+        } catch (error) {
+          if (ticket !== generation || user()?.id !== owner) return;
+          if (route === "favoritos") throw error;
+          console.warn("[BuscaPet][favoritos]", {code:error?.code});
+        }
+      }
       if(ticket!==generation)return;
       chrome(route === "map" ? "mapa" : route);
       if (localPreview && route === "admin") return await localAdminPage(id, detailId, ticket);
@@ -1809,15 +1847,15 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       await loadAdminOccurrences(generation);
       return;
     }
-    if (form.id === "real-contact-form" && localPreview) {
+    if (form.id === "real-contact-form" && (localPreview || user())) {
       event.preventDefault();
       if (!form.reportValidity()) return;
       await busy(form, async () => {
         if (formValue(form, "website")) throw Error("Não foi possível validar a solicitação.");
         const id = form.dataset.id;
         const row = await D.getOccurrence(id);
-        if (!row || row.visibility !== "public" || row.status !== "active" || !row.contact_enabled
-          || !/^55\d{10,11}$/.test(row.contact_whatsapp || ""))
+        if (!row || row.visibility !== "public" || row.status !== "active" || row.is_owner === true
+          || (localPreview && (!row.contact_enabled || !/^55\d{10,11}$/.test(row.contact_whatsapp || ""))))
           throw Error("Este contato não está mais disponível.");
         const claim = row.type === "found";
         const seenAt = new Date(formValue(form, "observed_at"));
@@ -1843,7 +1881,9 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
           `Onde: ${area}.`, `Observação: ${description}`,
           "Podemos conferir se é o mesmo animal?",
         ].join("\n");
-        const whatsapp = "https://wa.me/" + row.contact_whatsapp
+        const phone = localPreview ? row.contact_whatsapp : await D.getOccurrenceContact(id);
+        if (!/^55\d{10,11}$/.test(phone || "")) throw Error("Este contato não está disponível.");
+        const whatsapp = "https://wa.me/" + phone
           + "?text=" + encodeURIComponent(messageText);
         attempts.push(current);
         data[id] = attempts;
@@ -1871,7 +1911,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
     event.preventDefault();
     if (!form.reportValidity()) return;
     await busy(form, async () => {
-      if (form.id === "real-local-profile-form" && localPreview) {
+      if (form.id === "real-local-profile-form") {
         const patch={name:formValue(form,"name"),phone:formValue(form,"phone"),contactPreference:formValue(form,"contactPreference")};
         const owner=user()?.id;
         const file=form.elements.avatar?.files?.[0];
@@ -1879,18 +1919,16 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         else if(form.elements.removeAvatar?.checked)patch.avatar="";
         if(user()?.id!==owner || !form.isConnected)throw Error("A sessão ou página foi alterada. Tente novamente.");
         await D.saveOwnPersonalProfile(patch);
+        if(!localPreview)await A.refresh();
         message("Perfil atualizado.");
         void render();
-      } else if (form.id === "real-delete-local-account" && localPreview) {
-        if(!window.confirm("Excluir definitivamente sua conta e seus registros deste dispositivo?"))return;
-        const result=await D.deleteOwnAccount(String(new FormData(form).get("password")||""),form.elements.confirmDelete?.checked===true);
-        notice=result.pending ? "Conta excluída. Algumas fotos locais serão limpas na próxima visita." : "Conta excluída deste dispositivo.";
+      } else if (form.id === "real-delete-local-account") {
+        if(!window.confirm(localPreview ? "Excluir definitivamente sua conta e seus registros deste dispositivo?" : "Excluir definitivamente sua conta e seus registros?"))return;
+        const removeAccount=localPreview ? D.deleteOwnAccount : A.deleteAccount;
+        const result=await removeAccount(String(new FormData(form).get("password")||""),form.elements.confirmDelete?.checked===true);
+        sessionStorage.removeItem(returnKey);
+        notice=!localPreview ? "Conta excluída." : result.pending ? "Conta excluída. Algumas fotos locais serão limpas na próxima visita." : "Conta excluída deste dispositivo.";
         navigate("#login");
-      } else if (form.id === "real-account-form") {
-        await D.updateProfile({ full_name: formValue(form, "full_name") });
-        await A.refresh();
-        message("Dados da conta atualizados.");
-        void render();
       } else if (form.id === "real-login") {
         await A.signIn(formValue(form, "email"), formValue(form, "password"));
         message("Entrada realizada.");
@@ -1936,17 +1974,20 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         }
       } else if (form.id === "real-reset") {
         await A.updatePassword(formValue(form, "password"), formValue(form, "passwordConfirmation"));
-        history.replaceState({}, "", location.pathname + location.search + "#login");
+        const cleanUrl = new URL(location.href);
+        cleanUrl.searchParams.delete("auth");
+        cleanUrl.hash = "login";
+        history.replaceState({}, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
         notice = "Senha atualizada. Entre novamente.";
         void render();
-      } else if (form.id === "real-pet-card-form" && localPreview) {
+      } else if (form.id === "real-pet-card-form" && tutorCare) {
         const id = form.dataset.pet;
         const fields = Object.fromEntries(["birth_date", "weight_kg", "microchip", "vaccines",
           "allergies", "medications", "notes"].map((key) => [key, formValue(form, key)]));
         await D.savePetCard(id, fields);
         message("Carteirinha atualizada.");
         navigate(url("carteirinha", id));
-      } else if (form.id === "real-care-form" && localPreview) {
+      } else if (form.id === "real-care-form" && tutorCare) {
         await D.createCareEvent({
           pet_id: formValue(form, "pet_id"), category: formValue(form, "category"),
           date: formValue(form, "date"), title: formValue(form, "title"),
@@ -1980,19 +2021,17 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         const amount = Number(formValue(form, "reward") || 0);
         if (!Number.isFinite(amount) || amount < 0 || amount > 1000000) throw Error("Recompensa inválida.");
         const data = { pet_id: formValue(form, "pet_id") || null, city: formValue(form, "city"), region: formValue(form, "region"), public_reference: formValue(form, "public_reference"), last_seen_at: new Date(formValue(form, "last_seen_at")).toISOString(), description: formValue(form, "description"), reward_cents: Math.round(amount * 100) };
-        if (localPreview) {
-          const rawPhone = formValue(form, "contact_whatsapp").replace(/\D/g, "");
-          const enabled = form.elements.contact_enabled?.checked === true;
-          const national = rawPhone.startsWith("55") && [12, 13].includes(rawPhone.length)
-            ? rawPhone.slice(2) : rawPhone;
-          if (enabled && !/^\d{10,11}$/.test(national))
-            throw Error("Informe um WhatsApp válido com DDD ou desmarque a autorização de contato.");
-          data.contact_whatsapp = enabled ? "55" + national : null;
-          data.contact_enabled = enabled;
-          if (formValue(form,"type") === "found") data.found_traits = {species:formValue(form,"found_species"),size:formValue(form,"found_size"),sex:formValue(form,"found_sex"),breed:formValue(form,"found_breed"),coat_description:formValue(form,"found_coat")};
-        }
+        const rawPhone = formValue(form, "contact_whatsapp").replace(/\D/g, "");
+        const enabled = form.elements.contact_enabled?.checked === true;
+        const national = rawPhone.startsWith("55") && [12, 13].includes(rawPhone.length)
+          ? rawPhone.slice(2) : rawPhone;
+        if (enabled && !/^\d{10,11}$/.test(national))
+          throw Error("Informe um WhatsApp válido com DDD ou desmarque a autorização de contato.");
+        data.contact_whatsapp = enabled ? "55" + national : null;
+        data.contact_enabled = enabled;
+        if (formValue(form,"type") === "found") data.found_traits = {species:formValue(form,"found_species"),size:formValue(form,"found_size"),sex:formValue(form,"found_sex"),breed:formValue(form,"found_breed"),coat_description:formValue(form,"found_coat")};
         if (!form.dataset.id) { data.type = formValue(form, "type"); data.visibility = "public"; }
-        if (localPreview && !form.dataset.id && formValue(form,"type") === "found" && !data.contact_enabled) throw Error("Autorize o contato por WhatsApp para publicar um animal encontrado.");
+        if (!form.dataset.id && formValue(form,"type") === "found" && !data.contact_enabled) throw Error("Autorize o contato por WhatsApp para publicar um animal encontrado.");
         const selected = [...(form.elements.photo.files || [])];
         if(selected.length > 5) throw Error("Selecione até cinco fotografias.");
         const point = selectedPoint ? {...selectedPoint} : null;
@@ -2004,8 +2043,18 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         if (!form.isConnected) throw Error("O formulário foi fechado antes de salvar.");
         if (point && !consent)
           throw Error("Confirme a divulgação da região aproximada ou remova o marcador.");
+        const contact = { whatsapp: data.contact_whatsapp, enabled: data.contact_enabled };
+        // No modo conectado, o contato tem contrato próprio; vínculo e características não mudam na edição.
+        if (!localPreview && form.dataset.id)
+          for (const key of ["pet_id", "contact_whatsapp", "contact_enabled", "found_traits"]) delete data[key];
         const row = form.dataset.id ? (localPreview ? await D.updateOccurrence(form.dataset.id, data, {publish:form.dataset.unpublished === "true"}) : await D.updateOccurrence(form.dataset.id, data)) : await D.createOccurrence(data);
         if (form.dataset.unpublished === "true") form.dataset.unpublished = "false";
+        if (!localPreview && form.dataset.id) {
+          try { await D.setOccurrenceContact(row.id, contact.whatsapp, contact.enabled); }
+          catch (error) { throw Error(row.type === "found" && !contact.enabled
+            ? "As informações foram salvas, mas um animal encontrado em busca ativa precisa manter o contato. Encerre o alerta para retirar a autorização."
+            : `As informações foram salvas, mas o contato não foi atualizado. ${fail(error)}`); }
+        }
         if (point) {
           try { await D.saveOccurrencePublicLocation(row.id, {
             ...point, description: locationDescription, consent: true,
@@ -2017,15 +2066,15 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         }
         if (files.length) {
           try {
-            if (localPreview && form.dataset.id) await D.replaceOccurrencePhoto(row.id, files[0]);
+            if (form.dataset.id) await D.replaceOccurrencePhoto(row.id, files[0]);
             else for(const file of files) await D.uploadOccurrencePhoto(row.id,file);
           } catch (error) {
-            if(localPreview && form.dataset.id) throw Error(`As informações foram salvas, mas a foto anterior foi preservada. ${fail(error)} Tente novamente.`);
+            if(form.dataset.id) throw Error(`As informações foram salvas, mas a foto anterior foi preservada. ${fail(error)} Tente novamente.`);
             notice = `Alerta salvo, mas nem todas as fotos foram enviadas: ${fail(error)}`;
           }
         }
-        if (reusePhotos && data.pet_id) {
-          try { await D.reusePetPhotosForOccurrence(data.pet_id, row.id); }
+        if (reusePhotos && (data.pet_id || row.pet_id)) {
+          try { await D.reusePetPhotosForOccurrence(data.pet_id || row.pet_id, row.id); }
           catch (error) { notice = `Alerta salvo, mas as fotos do animal não foram reutilizadas: ${fail(error)}`; }
         }
         clearFormDraft(form);
@@ -2043,13 +2092,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
           observed_at: observed.toISOString(), area_description: formValue(form, "area_description"),
           direction: formValue(form, "direction"), description: formValue(form, "description") };
         const region = point ? {...point, description:formValue(form,"location_description") || input.area_description,consent:true} : null;
-        const sighting = localPreview ? await D.createSighting(input, region) : await D.createSighting(input);
-        if (point && !localPreview) {
-          try { await D.saveSightingPublicLocation(sighting.id, {
-            ...point, description: formValue(form, "location_description") || formValue(form, "area_description"), consent: true,
-          }); }
-          catch (error) { notice = `Avistamento recebido, mas a região não foi associada: ${fail(error)}`; }
-        }
+        await D.createSighting(input, region);
         clearFormDraft(form);
         message(notice || (localPreview
           ? "Avistamento registrado. A região só aparecerá após revisão e autorização."
@@ -2116,12 +2159,14 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       if (action === "gallery-prev" || action === "gallery-next") {
         const track=target.closest(".bp-photo-gallery")?.querySelector(".bp-photo-track");
         if(track) track.scrollBy({left:(action==="gallery-next"?1:-1)*track.clientWidth,behavior:"smooth"});
-      } else if (action === "toggle-favorite" && localPreview) {
+      } else if (action === "toggle-favorite" && favoritesEnabled) {
         if(!user()){sessionStorage.setItem(returnKey,location.hash||"#home");navigate("#login");return;}
         if(target.disabled)return;
         target.disabled=true;
         try{
+          const owner = user().id;
           const saved=await D.setFavorite(target.dataset.id,!favoriteIds.has(target.dataset.id));
+          if (user()?.id !== owner) return;
           if(saved)favoriteIds.add(target.dataset.id);else favoriteIds.delete(target.dataset.id);
           message(saved?"Alerta salvo nos favoritos.":"Alerta removido dos favoritos.");
           if(routeInfo().route==="favoritos")void render();
@@ -2137,13 +2182,13 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         const role = target.dataset.role || "tutor";
         window.BPLocalPreview.enter(role);
         navigate(role === "admin" ? "#admin" : returnAfterLogin());
-      } else if (action === "care-toggle" && localPreview) {
+      } else if (action === "care-toggle" && tutorCare) {
         await D.setCareEventComplete(target.dataset.id, target.dataset.done === "true");
         message("Agenda atualizada.");
         void render();
-      } else if (action === "care-delete" && localPreview) {
+      } else if (action === "care-delete" && tutorCare) {
         confirmDialog("Excluir compromisso?", "Este compromisso será excluído da sua agenda.", "confirm-care-delete", target.dataset.id);
-      } else if (action === "confirm-care-delete" && localPreview) {
+      } else if (action === "confirm-care-delete" && tutorCare) {
         await D.deleteCareEvent(target.dataset.id);
         document.querySelector("#real-dialog")?.close();
         message("Compromisso removido.");
@@ -2246,7 +2291,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         removeExistingPoint = kind === "occurrence";
         const consent = document.querySelector('[name="location_consent"]');
         if (consent) consent.checked = false;
-      } else if (action === "approve-sighting-region" && localPreview) {
+      } else if (action === "approve-sighting-region") {
         await D.approveSightingRegion(target.dataset.id);
         await showSightings(routeInfo().id, generation);
         message("Avistamento aprovado e região publicada no mapa.");
@@ -2272,14 +2317,16 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         target.setAttribute("aria-label", `${show ? "Ocultar" : "Mostrar"} senha`);
         target.setAttribute("aria-pressed", String(show));
       } else if (action === "logout") {
-        routeDrafts.clear(); returningPet = null;
-        const previousRoute = location.hash || "#home";
-        navigate("#login");
-        try { await A.signOut(); }
-        catch (error) { navigate(previousRoute); throw error; }
-        message("");
-        notice = "Sessão encerrada.";
-        void render();
+        if (target.disabled) return;
+        target.disabled = true;
+        try {
+          await A.signOut();
+          routeDrafts.clear(); returningPet = null;
+          sessionStorage.removeItem(returnKey);
+          message("");
+          notice = "Sessão encerrada.";
+          navigate("#login");
+        } finally { target.disabled = false; }
       } else if (action === "clear-local-preview" && localPreview) {
         confirmDialog("Apagar dados locais?", "Animais, alertas, avistamentos, denúncias, decisões administrativas, fotos e rascunhos locais serão excluídos deste navegador. Esta ação não pode ser desfeita.", "confirm-clear-local-preview", "local");
       } else if (action === "confirm-clear-local-preview" && localPreview) {
@@ -2321,7 +2368,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
         navigate("#meus-animais");
         message("Animal excluído.");
       } else if (action === "close-dialog") closeActiveDialog();
-      else if (action === "delete-photo") confirmDialog("Excluir foto?", localPreview ? "A fotografia será removida deste alerta." : "A fotografia será removida do alerta e do Storage privado.", "confirm-delete-photo", target.dataset.id);
+      else if (action === "delete-photo") confirmDialog("Excluir foto?", "A fotografia será removida somente deste alerta. Outros registros que usam a mesma foto não mudam.", "confirm-delete-photo", target.dataset.id);
       else if (action === "confirm-delete-photo") {
         await D.deletePhoto(target.dataset.id);
         document.querySelector("#real-dialog").close();
@@ -2502,7 +2549,7 @@ import { rewardMarkup, favoriteButton, localAccountMarkup, prepareAvatar, render
       if (!event.target.value) { if (hint) hint.textContent = "O animal precisa pertencer à sua conta."; return; }
       D.getPet(event.target.value).then((pet) => {
         if (!pet || event.target.value !== pet.id) return;
-        if (description && !description.value.trim()) description.value = [pet.name, pet.breed, pet.coat_description, pet.distinctive_features].filter(Boolean).join(" · ");
+        if (description && !description.value.trim()) description.value = [pet.name, pet.breed, pet.coat_description, ...(localPreview ? [pet.distinctive_features] : [])].filter(Boolean).join(" · ");
         if (hint) hint.textContent = `Dados de ${pet.name} carregados. Marque a opção abaixo para reutilizar as fotos.`;
       }).catch((error) => { if (hint) hint.textContent = fail(error); });
     }

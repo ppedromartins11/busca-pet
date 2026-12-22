@@ -8,6 +8,7 @@
     "test:browser": "node tests/browser.cjs",
     "test:browser:regressions": "node tests/browser-regressions.cjs",
     "test:browser:admin-moderation": "node tests/admin-moderation.browser.cjs",
+    "test:browser:v2-journey:local": "node tests/v2-journey.local.cjs",
     "test:browser:admin-moderation:local": "node tests/admin-moderation.local.cjs",
     "test:browser:admin-reports": "node tests/admin-reports.browser.cjs",
     "test:browser:admin-reports:local": "node tests/admin-reports.local.cjs",
@@ -20,7 +21,9 @@
     "test:browser:modern-preview": "node tests/modern-preview.browser.cjs && node tests/modern-preview-journey.browser.cjs && node tests/modern-preview-admin.browser.cjs",
     "build": "vite build",
     "build:presentation": "vite build --mode presentation",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "check:connected-env": "node scripts/check-connected-env.mjs",
+    "build:connected": "npm run check:connected-env && vite build --mode connected"
   },
   "engines": {
     "node": ">=22"

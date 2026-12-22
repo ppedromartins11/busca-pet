@@ -1,5 +1,6 @@
 const BUCKET = "pet-media";
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const MAX_PHOTOS = 5;
 const MIME_EXTENSIONS = Object.freeze({
   "image/jpeg": "jpg",
   "image/png": "png",
@@ -152,19 +153,19 @@ function cleanOccurrence(input, partial = false) {
   const add = (key, parse) => {
     if (!partial || Object.hasOwn(input, key)) result[key] = parse(input[key]);
   };
-  add("pet_id", (value) => value ? requiredUuid(value, "Animal") : null);
+  if (!partial) add("pet_id", (value) => value ? requiredUuid(value, "Animal") : null);
   if (!partial) {
     result.type = choice(input.type, ["lost", "found"], "Tipo");
-    result.visibility = choice(input.visibility || "public", ["public", "private"], "Visibilidade");
+    result.visibility = choice(input.visibility || "public", ["public"], "Visibilidade");
   }
   add("city", (value) => requiredText(value, "Cidade", 2, 80));
   add("region", (value) => requiredText(value, "Região", 2, 100));
   add("public_reference", (value) => optionalText(value, "Referência pública", 200));
-  add("last_seen_at", (value) => dateTime(value, "Data"));
+  add("last_seen_at", (value) => pastDateTime(value, "Data"));
   add("description", (value) => requiredText(value, "Descrição", 10, 2000));
   add("reward_cents", (value) => {
     const amount = value == null || value === "" ? 0 : Number(value);
-    if (!Number.isSafeInteger(amount) || amount < 0 || amount > 2147483647)
+    if (!Number.isSafeInteger(amount) || amount < 0 || amount > 100000000)
       problem("VALIDATION", "Recompensa inválida.");
     return amount;
   });
@@ -205,11 +206,7 @@ function approximatePoint(input) {
     problem("VALIDATION", "Escolha uma região aproximada válida no mapa.");
   if (input?.consent !== true)
     problem("VALIDATION", "Confirme que deseja divulgar esta região aproximada.");
-  return {
-    approx_location: `POINT(${longitude.toFixed(2)} ${latitude.toFixed(2)})`,
-    radius_m: radius,
-    consented_at: new Date().toISOString(),
-  };
+  return { latitude: Math.round(latitude * 200) / 200, longitude: Math.round(longitude * 200) / 200 };
 }
 
 /** Browser-side operations use the publishable key and the current Auth session.
@@ -225,8 +222,9 @@ export function createRemoteStore(client) {
     let result;
     try { result = await configured().auth.getUser(); }
     catch (error) { throw safeError(error); }
-    if (result.error) throw safeError(result.error);
-    if (!result.data?.user) problem("AUTH_REQUIRED", "Entre na sua conta para continuar.");
+    const missing = result.error?.name === "AuthSessionMissingError";
+    if (result.error && !missing) throw safeError(result.error);
+    if (missing || !result.data?.user) problem("AUTH_REQUIRED", "Entre na sua conta para continuar.");
     return result.data.user;
   }
 
@@ -243,6 +241,18 @@ export function createRemoteStore(client) {
     return { ...row, is_owner: true };
   }
 
+  // O objeto fica privado e sem vínculo se a gravação seguinte falhar; o
+  // navegador nunca o exclui. Por isso toda regra é conferida antes do envio.
+  async function uploadObject(ownerId, file) {
+    const path = `${ownerId}/${crypto.randomUUID()}.${validPhoto(file)}`;
+    await checked(configured().storage.from(BUCKET).upload(path, file, { contentType: file.type, upsert: false }));
+    return { storage_path: path, mime_type: file.type, byte_size: file.size };
+  }
+
+  function requireVacancy(rows) {
+    if (rows.length >= MAX_PHOTOS) problem("VALIDATION", "Cada registro pode ter até cinco fotografias.");
+  }
+
   const api = {
     async getProfile() {
       const { id } = await currentUser();
@@ -256,6 +266,31 @@ export function createRemoteStore(client) {
         if (Object.hasOwn(patch || {}, key)) changes[key] = patch[key] == null ? null : dateTime(patch[key], "Aceitação");
       if (!Object.keys(changes).length) problem("VALIDATION", "Nenhuma alteração informada.");
       return one(configured().from("profiles").update(changes).eq("id", id).select(), "Perfil");
+    },
+    async getOwnPersonalProfile() {
+      const { id } = await currentUser();
+      const [profile, personal, roles] = await Promise.all([
+        api.getProfile(),
+        checked(configured().from("personal_profiles").select("phone,contact_preference,avatar").eq("owner_id", id).maybeSingle()),
+        api.listMyRoles(),
+      ]);
+      return {
+        name: profile.full_name, phone: personal?.phone || "",
+        contactPreference: personal?.contact_preference || "none", avatar: personal?.avatar || "",
+        canDelete: !roles.some(({ role }) => ["moderador", "administrador"].includes(role)),
+      };
+    },
+    async saveOwnPersonalProfile(input) {
+      const { id } = await currentUser();
+      const previous = await api.getOwnPersonalProfile();
+      let patch;
+      try { patch = window.BPAccountDomain.normalizeProfile(input, previous); }
+      catch (error) { problem("VALIDATION", error.message); }
+      await one(configured().from("personal_profiles").upsert({
+        phone: patch.phone || null, contact_preference: patch.contactPreference, avatar: patch.avatar || null,
+      }, { onConflict: "owner_id" }).select("owner_id"), "Perfil");
+      if (patch.name !== previous.name) await api.updateProfile({ full_name: patch.name });
+      return patch;
     },
     async listMyRoles() {
       const { id } = await currentUser();
@@ -445,20 +480,20 @@ export function createRemoteStore(client) {
       await currentUser();
       const rows = await checked(configured().rpc("admin_moderation_metrics"));
       const result = Array.isArray(rows) ? rows[0] : rows;
-      if (!result) problem("UNAVAILABLE", "NÃ£o foi possÃ­vel consultar os indicadores de moderaÃ§Ã£o.");
+      if (!result) problem("UNAVAILABLE", "Não foi possível consultar os indicadores de moderação.");
       return result;
     },
     async listAdminModerationQueue(options = {}) {
       const filters = {
         p_kind: choice(options.kind ?? "all", ["all", "report", "occurrence"], "Tipo"),
-        p_status: choice(options.status ?? "pending", ["pending", "all", "open", "in_review", "under_review", "resolved", "dismissed"], "SituaÃ§Ã£o"),
+        p_status: choice(options.status ?? "pending", ["pending", "all", "open", "in_review", "under_review", "resolved", "dismissed"], "Situação"),
         p_query: optionalText(options.query, "Busca", 120) || null,
-        p_order: choice(options.order ?? "priority", ["priority", "newest", "oldest"], "OrdenaÃ§Ã£o"),
+        p_order: choice(options.order ?? "priority", ["priority", "newest", "oldest"], "Ordenação"),
         p_created_from: dateOnly(options.createdFrom, "Data inicial"),
         p_created_to: dateOnly(options.createdTo, "Data final"),
-        p_page_size: boundedInteger(options.pageSize ?? 20, "Tamanho da pÃ¡gina", 1, 50),
+        p_page_size: boundedInteger(options.pageSize ?? 20, "Tamanho da página", 1, 50),
       };
-      const requestedPage = boundedInteger(options.page ?? 1, "PÃ¡gina", 1, 100000);
+      const requestedPage = boundedInteger(options.page ?? 1, "Página", 1, 100000);
       await currentUser();
       const readPage = async (page) => {
         const rows = await checked(configured().rpc("admin_moderation_queue", {
@@ -512,6 +547,103 @@ export function createRemoteStore(client) {
       if (!rows?.length) problem("NOT_FOUND", "Animal não encontrado ou sem permissão.");
       return true;
     },
+    // Tutor V2: only the existing RLS-protected tables; no privileged client.
+    async getPetCard(petId) {
+      await currentUser();
+      return checked(configured().from("pet_cards").select().eq("pet_id", requiredUuid(petId, "Animal")).maybeSingle());
+    },
+    async savePetCard(petId, fields = {}) {
+      await currentUser();
+      const id = requiredUuid(petId, "Animal");
+      const rawWeight = String(fields.weight_kg ?? "").trim();
+      if (rawWeight && (!/^\d{1,3}(?:[.,]\d{1,2})?$/.test(rawWeight) || Number(rawWeight.replace(",", ".")) <= 0))
+        problem("VALIDATION", "Informe um peso válido em kg.");
+      const patch = {
+        birth_date: dateOnly(fields.birth_date, "Data de nascimento"),
+        weight_kg: rawWeight ? Number(rawWeight.replace(",", ".")) : null,
+      };
+      for (const [key, label, max] of [
+        ["microchip", "Microchip", 40], ["vaccines", "Vacinas", 500],
+        ["allergies", "Alergias", 500], ["medications", "Medicamentos", 500],
+        ["notes", "Observações", 600],
+      ]) patch[key] = optionalText(String(fields[key] ?? "").trim(), label, max) || "";
+      // Avoid upsert: the conflict key pet_id intentionally has no UPDATE grant.
+      const update = () => one(configured().from("pet_cards").update(patch).eq("pet_id", id).select(), "Carteirinha");
+      if (await api.getPetCard(id)) return update();
+      try {
+        return await one(configured().from("pet_cards").insert({pet_id:id,...patch}).select(), "Carteirinha");
+      } catch (error) {
+        if (error.code !== "CONFLICT") throw error;
+        return update(); // Concurrent initial insert; RLS still applies.
+      }
+    },
+    async listCareEvents(petId = null) {
+      await currentUser();
+      let query = configured().from("care_events").select();
+      if (petId) query = query.eq("pet_id", requiredUuid(petId, "Animal"));
+      return checked(query.order("date", {ascending:true}).order("title", {ascending:true}));
+    },
+    async createCareEvent(fields = {}) {
+      await currentUser();
+      const date = dateOnly(fields.date, "Data");
+      if (!date) problem("VALIDATION", "Informe uma data válida.");
+      return one(configured().from("care_events").insert({
+        pet_id: requiredUuid(fields.pet_id, "Animal"),
+        title: requiredText(fields.title, "Título", 3, 100),
+        category: choice(fields.category, ["vaccination","vet","grooming","medication","other"], "Tipo"),
+        date,
+        notes: optionalText(String(fields.notes ?? "").trim(), "Observações", 300) || "",
+      }).select(), "Compromisso");
+    },
+    async setCareEventComplete(id, completed) {
+      await currentUser();
+      if (typeof completed !== "boolean") problem("VALIDATION", "Situação inválida.");
+      return one(configured().from("care_events").update({completed_at: completed ? new Date().toISOString() : null})
+        .eq("id", requiredUuid(id, "Compromisso")).select(), "Compromisso");
+    },
+    async deleteCareEvent(id) {
+      await currentUser();
+      const rows = await checked(configured().from("care_events").delete().eq("id", requiredUuid(id, "Compromisso")).select("id"));
+      if (!rows?.length) problem("NOT_FOUND", "Compromisso não encontrado ou sem permissão.");
+      return true;
+    },
+    async listFavoriteIds() {
+      const {id} = await currentUser();
+      const ids = [];
+      const pageSize = 100;
+      for (let offset = 0; ; offset += pageSize) {
+        const rows = await checked(configured().from("favorites").select("occurrence_id")
+          .eq("owner_id", id).order("occurrence_id", {ascending:true}).range(offset, offset + pageSize - 1));
+        ids.push(...rows.map(row => row.occurrence_id));
+        if (rows.length < pageSize) break;
+      }
+      return [...new Set(ids)];
+    },
+    async listFavorites() {
+      const ids = await api.listFavoriteIds();
+      const rows = [];
+      for (let offset = 0; offset < ids.length; offset += 100) {
+        rows.push(...await checked(configured().from("public_occurrences")
+          .select(PUBLIC_OCCURRENCE_COLUMNS).in("id", ids.slice(offset, offset + 100))));
+      }
+      return rows.sort((a,b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id));
+    },
+    async setFavorite(occurrenceId, saved) {
+      const {id} = await currentUser();
+      const occurrence = requiredUuid(occurrenceId, "Ocorrência");
+      if (typeof saved !== "boolean") problem("VALIDATION", "Situação inválida.");
+      if (!saved) {
+        await checked(configured().from("favorites").delete().eq("owner_id", id).eq("occurrence_id", occurrence));
+        return false;
+      }
+      // No UPDATE grant: repeat inserts are safe only on the unique-key conflict.
+      try {
+        await checked(configured().from("favorites").insert({occurrence_id: occurrence}));
+      } catch (error) {
+        if (error.code !== "CONFLICT") throw error;
+      }
+      return true;
+    },
     async listPublicOccurrences(filters = {}) {
       let query = configured().from("public_occurrences").select(PUBLIC_OCCURRENCE_COLUMNS);
       if (filters.type) query = query.eq("type", choice(filters.type, ["lost", "found"], "Tipo"));
@@ -558,19 +690,12 @@ export function createRemoteStore(client) {
     async saveOccurrencePublicLocation(id, input) {
       await currentUser();
       const point = approximatePoint(input);
-      const occurrenceId = requiredUuid(id, "Ocorrência");
-      const row = {
-        occurrence_id: occurrenceId, ...point,
-        public_description: optionalText(input.description, "Referência da região", 200),
-      };
-      const existing = await api.getOccurrencePublicLocation(occurrenceId);
-      return existing
-        ? one(configured().from("occurrence_public_locations").update({
-          ...point, public_description: row.public_description,
-        })
-          .eq("occurrence_id", occurrenceId).select("occurrence_id,radius_m,public_description"), "Localização")
-        : one(configured().from("occurrence_public_locations").insert(row)
-          .select("occurrence_id,radius_m,public_description"), "Localização");
+      await checked(configured().rpc("save_occurrence_region_v2", {
+        p_occurrence: requiredUuid(id, "Ocorrência"),
+        p_lat: point.latitude, p_lon: point.longitude,
+        p_description: optionalText(input.description, "Referência da região", 200), p_consent: true,
+      }));
+      return true;
     },
     async deleteOccurrencePublicLocation(id) {
       await currentUser();
@@ -599,14 +724,63 @@ export function createRemoteStore(client) {
       }));
     },
     async createOccurrence(input) {
-      const { id } = await currentUser();
-      const inserted = await one(configured().from("occurrences")
-        .insert({ ...cleanOccurrence(input), reporter_id: id }).select("id"), "Ocorrência");
-      return getOwnedOccurrence(inserted.id);
+      await currentUser();
+      const data = cleanOccurrence(input);
+      const consent = input.contact_enabled ?? false;
+      const phone = input.contact_whatsapp || null;
+      if (typeof consent !== "boolean" || (consent ? !/^55\d{10,11}$/.test(phone || "") : phone !== null))
+        problem("VALIDATION", "Informe um WhatsApp válido e autorize o contato.");
+      if (data.type === "lost" && !data.pet_id)
+        problem("VALIDATION", "Escolha um animal da sua conta.");
+      if (data.type === "found" && (data.pet_id || data.reward_cents !== 0 || !consent))
+        problem("VALIDATION", "Animal encontrado exige contato autorizado, sem vínculo ou recompensa.");
+      const traits = input.found_traits || {};
+      const publicTraits = data.type === "found" ? {
+        species: choice(traits.species || "unknown", ["dog","cat","other","unknown"], "Espécie"),
+        size: choice(traits.size || "unknown", ["small","medium","large","unknown"], "Porte"),
+        sex: choice(traits.sex || "unknown", ["female","male","unknown"], "Sexo"),
+        breed: optionalText(traits.breed, "Raça", 120) || "",
+        coat_description: optionalText(traits.coat_description, "Pelagem", 500) || "",
+      } : {};
+      const id = await checked(configured().rpc("create_occurrence_v2", {
+        p_type: data.type, p_pet_id: data.pet_id, p_city: data.city, p_region: data.region,
+        p_public_reference: data.public_reference, p_last_seen_at: data.last_seen_at,
+        p_description: data.description, p_reward_cents: data.reward_cents,
+        p_traits: publicTraits, p_whatsapp: phone, p_consent: consent,
+      }));
+      return getOwnedOccurrence(requiredUuid(id, "Ocorrência"));
+    },
+    async getOccurrenceAnimalDetails(id) {
+      return checked(configured().from("occurrence_animal_details")
+        .select("pet_name,species,size,sex,breed,coat_description")
+        .eq("occurrence_id", requiredUuid(id, "Ocorrência")).maybeSingle());
+    },
+    async getOccurrenceContact(id) {
+      await currentUser();
+      return checked(configured().rpc("get_occurrence_contact_v2", {
+        p_occurrence: requiredUuid(id, "Ocorrência"),
+      }));
+    },
+    async hasOccurrenceContact(id) {
+      await currentUser();
+      return await checked(configured().rpc("occurrence_has_contact_v2", {
+        p_occurrence: requiredUuid(id, "Ocorrência"),
+      })) === true;
+    },
+    async setOccurrenceContact(id, whatsapp, consent) {
+      await currentUser();
+      if (typeof consent !== "boolean" || (consent ? !/^55\d{10,11}$/.test(whatsapp || "") : Boolean(whatsapp)))
+        problem("VALIDATION", "Informe um WhatsApp válido e autorize o contato.");
+      await checked(configured().rpc("set_occurrence_contact_v2", {
+        p_occurrence: requiredUuid(id, "Ocorrência"), p_whatsapp: consent ? whatsapp : null, p_consent: consent,
+      }));
+      return consent;
     },
     async updateOccurrence(id, patch) {
       await currentUser();
       const occurrenceId = requiredUuid(id, "Ocorrência");
+      if (["pet_id", "type", "visibility", "found_traits", "contact_enabled", "contact_whatsapp"].some(key => Object.hasOwn(patch || {}, key)))
+        problem("VALIDATION", "Vínculo, características e contato não podem ser alterados neste formulário.");
       await one(configured().from("occurrences").update(cleanOccurrence(patch, true))
         .eq("id", occurrenceId).select("id"), "Ocorrência");
       return getOwnedOccurrence(occurrenceId);
@@ -623,24 +797,20 @@ export function createRemoteStore(client) {
       await currentUser();
       return checked(configured().from("sightings").select().eq("occurrence_id", requiredUuid(occurrenceId, "Ocorrência")).order("observed_at", { ascending: false }));
     },
-    async createSighting(input) {
-      const { id } = await currentUser();
-      const row = await one(configured().from("sightings").insert({ ...cleanSighting(input), reporter_id: id }).select(), "Avistamento");
-      if (input.latitude != null || input.longitude != null) {
-        try { await api.addSightingCoordinates(row.id, input.latitude, input.longitude); }
-        catch (error) {
-          throw new RemoteStoreError("PARTIAL", "Avistamento registrado, mas a localização exata não foi salva.", { sightingId: row.id });
-        }
-      }
-      return row;
-    },
-    async saveSightingPublicLocation(id, input) {
+    async createSighting(input, region = null) {
       await currentUser();
-      const point = approximatePoint(input);
-      return one(configured().from("sighting_public_locations").insert({
-        sighting_id: requiredUuid(id, "Avistamento"), ...point,
-        public_description: requiredText(input.description, "Descrição pública da área", 2, 200),
-      }).select("sighting_id,approved_by_tutor,public_description"), "Localização do avistamento");
+      const data = cleanSighting(input);
+      if (input.latitude != null || input.longitude != null || input.behavior)
+        problem("VALIDATION", "Informe somente a região aproximada e a descrição.");
+      const point = region ? approximatePoint(region) : null;
+      const id = await checked(configured().rpc("create_sighting_v2", {
+        p_occurrence: data.occurrence_id, p_observed_at: data.observed_at,
+        p_area: data.area_description, p_description: data.description, p_direction: data.direction,
+        p_lat: point?.latitude ?? null, p_lon: point?.longitude ?? null,
+        p_region_description: region ? requiredText(region.description, "Descrição pública da área", 2, 200) : null,
+        p_consent: Boolean(region),
+      }));
+      return { id: requiredUuid(id, "Avistamento") };
     },
     async listSightingPublicLocations(sightingIds) {
       await currentUser();
@@ -652,47 +822,32 @@ export function createRemoteStore(client) {
         .in("sighting_id", ids));
     },
     async setSightingPublication(id, approved) {
-      await currentUser();
-      return one(configured().from("sighting_public_locations")
-        .update({ approved_by_tutor: approved === true })
-        .eq("sighting_id", requiredUuid(id, "Avistamento"))
-        .select("sighting_id,approved_by_tutor"), "Localização do avistamento");
+      return api.reviewSighting(id, "reviewed", approved);
     },
-    async addSightingCoordinates(id, latitude, longitude) {
-      await currentUser();
-      if (latitude == null || longitude == null || latitude === "" || longitude === "")
-        problem("VALIDATION", "Informe latitude e longitude.");
-      const lat = Number(latitude), lon = Number(longitude);
-      if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180)
-        problem("VALIDATION", "Coordenadas inválidas.");
-      await checked(configured().rpc("add_sighting_coordinates", {
-        p_sighting: requiredUuid(id, "Avistamento"), p_lat: lat, p_lon: lon,
-      }));
-      return true;
+    async approveSightingRegion(id) {
+      return api.reviewSighting(id, "reviewed", true);
     },
-    async getSightingCoordinates(id) {
+    async reviewSighting(id, status, publish = false) {
       await currentUser();
-      const rows = await checked(configured().rpc("sighting_coordinates", { p_sighting: requiredUuid(id, "Avistamento") }));
-      return rows?.[0] || null;
-    },
-    async reviewSighting(id, status) {
-      await currentUser();
-      await checked(configured().rpc("review_sighting", {
+      if (typeof publish !== "boolean" || (publish && status !== "reviewed"))
+        problem("VALIDATION", "Decisão inválida.");
+      await checked(configured().rpc("review_sighting_v2", {
         p_sighting: requiredUuid(id, "Avistamento"),
-        p_status: choice(status, ["reviewed", "rejected"], "Revisão"),
+        p_decision: choice(status, ["reviewed", "rejected"], "Revisão"), p_publish: publish,
       }));
       return true;
     },
     async listPhotos(occurrenceId) {
-      return checked(configured().from("occurrence_photos").select().eq("occurrence_id", requiredUuid(occurrenceId, "Ocorrência")).order("created_at", { ascending: true }));
+      return checked(configured().from("occurrence_photos").select().eq("occurrence_id", requiredUuid(occurrenceId, "Ocorrência"))
+        .order("is_cover", { ascending: false }).order("created_at", { ascending: true }).order("id", { ascending: true }));
     },
     async listPublicCoverPhotos(occurrenceIds) {
       if (!Array.isArray(occurrenceIds)) problem("VALIDATION", "Lista de ocorrências inválida.");
       const ids = [...new Set(occurrenceIds.map((id) => requiredUuid(id, "Ocorrência")))];
       if (!ids.length) return [];
       return checked(configured().from("occurrence_photos")
-        .select("id,occurrence_id,storage_path,mime_type,byte_size,created_at")
-        .in("occurrence_id", ids).order("created_at", { ascending: true }));
+        .select("id,occurrence_id,storage_path,mime_type,byte_size,created_at,is_cover")
+        .in("occurrence_id", ids).order("is_cover", { ascending: false }).order("created_at", { ascending: true }));
     },
     async listPetPhotos(petId) {
       await currentUser();
@@ -700,20 +855,11 @@ export function createRemoteStore(client) {
     },
     async uploadPetPhoto(petId, file) {
       const { id } = await currentUser();
-      const extension = validPhoto(file);
-      const path = `${id}/${crypto.randomUUID()}.${extension}`;
-      const bucket = configured().storage.from(BUCKET);
-      await checked(bucket.upload(path, file, { contentType: file.type, upsert: false }));
-      try {
-        return await one(configured().from("pet_photos").insert({
-          pet_id: requiredUuid(petId, "Animal"), uploaded_by: id, storage_path: path,
-          mime_type: file.type, byte_size: file.size,
-        }).select(), "Fotografia");
-      } catch (error) {
-        try { await checked(bucket.remove([path])); }
-        catch { throw new RemoteStoreError("PARTIAL", "A foto não foi associada e a limpeza do arquivo falhou.", { storagePath: path }); }
-        throw safeError(error);
-      }
+      const pet = requiredUuid(petId, "Animal");
+      validPhoto(file);
+      requireVacancy(await api.listPetPhotos(pet));
+      const metadata = await uploadObject(id, file);
+      return one(configured().from("pet_photos").insert({ pet_id: pet, uploaded_by: id, ...metadata }).select(), "Fotografia");
     },
     async setPetCover(photoId) {
       const { id } = await currentUser();
@@ -728,8 +874,7 @@ export function createRemoteStore(client) {
       if (photo.uploaded_by !== id) problem("DENIED", "Somente quem enviou a foto pode excluí-la.");
       const removed = await checked(configured().from("pet_photos").delete().eq("id", photo.id).select("id"));
       if (!removed?.length) problem("NOT_FOUND", "Fotografia não encontrada ou sem permissão.");
-      try { await checked(configured().storage.from(BUCKET).remove([photo.storage_path])); }
-      catch { throw new RemoteStoreError("PARTIAL", "Metadados excluídos, mas o arquivo privado requer limpeza.", { storagePath: photo.storage_path }); }
+      // Detach metadata only: other records may reference the same object.
       return true;
     },
     async uploadOccurrencePhoto(occurrenceId, file) {
@@ -745,7 +890,7 @@ export function createRemoteStore(client) {
       ]);
       if (!photos.length) return [];
       const usedPaths = new Set(existing.map((photo) => photo.storage_path));
-      const rows = photos.filter((photo) => !usedPaths.has(photo.storage_path)).slice(0, 5).map((photo) => ({
+      const rows = photos.filter((photo) => !usedPaths.has(photo.storage_path)).slice(0, Math.max(0, MAX_PHOTOS - existing.length)).map((photo) => ({
         occurrence_id: normalizedOccurrenceId,
         sighting_id: null,
         uploaded_by: id,
@@ -758,25 +903,27 @@ export function createRemoteStore(client) {
     async uploadPhoto({ occurrenceId = null, sightingId = null, file } = {}) {
       const { id } = await currentUser();
       if (Boolean(occurrenceId) === Boolean(sightingId)) problem("VALIDATION", "Associe a foto a uma ocorrência ou avistamento.");
-      const extension = validPhoto(file);
-      const path = `${id}/${crypto.randomUUID()}.${extension}`;
-      const bucket = configured().storage.from(BUCKET);
-      await checked(bucket.upload(path, file, { contentType: file.type, upsert: false }));
-      try {
-        const row = {
-          uploaded_by: id,
-          storage_path: path,
-          mime_type: file.type,
-          byte_size: file.size,
-          occurrence_id: occurrenceId ? requiredUuid(occurrenceId, "Ocorrência") : null,
-          sighting_id: sightingId ? requiredUuid(sightingId, "Avistamento") : null,
-        };
-        return await one(configured().from("occurrence_photos").insert(row).select(), "Fotografia");
-      } catch (error) {
-        try { await checked(bucket.remove([path])); }
-        catch { throw new RemoteStoreError("PARTIAL", "A foto não foi associada e a limpeza do arquivo falhou.", { storagePath: path }); }
-        throw safeError(error);
-      }
+      const target = {
+        occurrence_id: occurrenceId ? requiredUuid(occurrenceId, "Ocorrência") : null,
+        sighting_id: sightingId ? requiredUuid(sightingId, "Avistamento") : null,
+      };
+      validPhoto(file);
+      if (target.occurrence_id) requireVacancy(await api.listPhotos(target.occurrence_id));
+      const metadata = await uploadObject(id, file);
+      return one(configured().from("occurrence_photos").insert({ uploaded_by: id, ...target, ...metadata }).select(), "Fotografia");
+    },
+    // Troca atômica da capa no banco; as demais fotos e o arquivo anterior permanecem.
+    async replaceOccurrencePhoto(occurrenceId, file) {
+      const { id } = await currentUser();
+      const occurrence = requiredUuid(occurrenceId, "Ocorrência");
+      validPhoto(file);
+      if (await checked(configured().rpc("occurrence_is_owner", { p_occurrence: occurrence })) !== true)
+        problem("DENIED", "Somente o responsável pode trocar a foto principal.");
+      const metadata = await uploadObject(id, file);
+      return checked(configured().rpc("replace_occurrence_cover_v2", {
+        p_occurrence: occurrence, p_path: metadata.storage_path,
+        p_mime: metadata.mime_type, p_bytes: metadata.byte_size,
+      }));
     },
     async downloadPhoto(path) {
       if (typeof path !== "string" || !PHOTO_PATH.test(path)) problem("VALIDATION", "Caminho da fotografia inválido.");
@@ -793,8 +940,7 @@ export function createRemoteStore(client) {
       if (photo.uploaded_by !== id) problem("DENIED", "Somente quem enviou a foto pode excluí-la.");
       const removed = await checked(configured().from("occurrence_photos").delete().eq("id", photo.id).select("id"));
       if (!removed?.length) problem("NOT_FOUND", "Fotografia não encontrada ou sem permissão.");
-      try { await checked(configured().storage.from(BUCKET).remove([photo.storage_path])); }
-      catch { throw new RemoteStoreError("PARTIAL", "Metadados excluídos, mas o arquivo privado requer limpeza.", { storagePath: photo.storage_path }); }
+      // Detach metadata only: other records may reference the same object.
       return true;
     },
   };

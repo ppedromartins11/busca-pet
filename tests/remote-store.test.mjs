@@ -43,7 +43,7 @@ function clientMock(reply = () => ({ data: { id: PET_ID }, error: null })) {
 }
 
 test("animal and occurrence derive owner identity from Auth, ignoring forged fields", async () => {
-  const { client, calls } = clientMock();
+  const { client, calls } = clientMock(call => ({ data: call.name === "create_occurrence_v2" ? OCCURRENCE_ID : { id: PET_ID }, error: null }));
   const store = createRemoteStore(client);
   await store.createPet({ name: "Lua", species: "cat", owner_id: PET_ID, status: "admin" });
   const pet = calls.find((call) => call.table === "pets");
@@ -55,11 +55,10 @@ test("animal and occurrence derive owner identity from Auth, ignoring forged fie
     last_seen_at: "2026-10-20T20:00:00.000Z", description: "Animal visto na região central.",
     reporter_id: PET_ID, status: "closed", active_role: "administrador",
   });
-  const occurrence = calls.find((call) => call.table === "occurrences");
-  assert.equal(occurrence.payload.reporter_id, USER_ID);
-  assert.equal(occurrence.payload.visibility, "public");
-  assert.equal("status" in occurrence.payload, false);
-  assert.equal("active_role" in occurrence.payload, false);
+  const occurrence = calls.find((call) => call.name === "create_occurrence_v2");
+  assert.equal(occurrence.params.p_pet_id, PET_ID);
+  assert.deepEqual(Object.keys(occurrence.params).sort(), ["p_city","p_consent","p_description","p_last_seen_at","p_pet_id","p_public_reference","p_region","p_reward_cents","p_traits","p_type","p_whatsapp"]);
+  assert.equal(calls.some(call => call.table === "occurrences"), false);
 });
 
 test("public occurrence reads use the explicit safe view projection", async () => {
@@ -168,13 +167,14 @@ test("occurrence details return public fields for others and owner fields only a
   assert.equal(nonOwnerPrivate.calls.some((call) => call.name === "my_occurrence"), false);
 });
 
-test("occurrence INSERT and UPDATE request only id, then read through the owner RPC", async () => {
+test("occurrence creation uses V2 RPC and UPDATE requests only id, then owner RPC", async () => {
   const ownerRow = {
     id: OCCURRENCE_ID, pet_id: PET_ID, type: "lost", status: "active", visibility: "public",
     city: "Cuiabá", region: "Centro", description: "Descrição pública do alerta.",
   };
   const { client, calls } = clientMock((call) => call.kind === "query"
     ? { data: { id: OCCURRENCE_ID }, error: null }
+    : call.name === "create_occurrence_v2" ? { data: OCCURRENCE_ID, error: null }
     : call.name === "my_occurrence" ? { data: [ownerRow], error: null } : { data: null, error: null });
   const store = createRemoteStore(client);
   const created = await store.createOccurrence({
@@ -182,8 +182,9 @@ test("occurrence INSERT and UPDATE request only id, then read through the owner 
     last_seen_at: "2026-10-23T12:00:00.000Z", description: "Descrição pública do alerta.",
   });
   assert.equal(created.is_owner, true);
-  const inserted = calls.find((call) => call.kind === "query" && call.table === "occurrences" && call.action === "insert");
-  assert.equal(inserted.columns, "id");
+  assert.equal(calls.some(call => call.table === "occurrences" && call.action === "insert"), false);
+  assert.equal(calls.find(call => call.name === "create_occurrence_v2").params.p_consent, false);
+  await assert.rejects(store.updateOccurrence(OCCURRENCE_ID, {pet_id: PET_ID}), {code:"VALIDATION"});
   assert.deepEqual(calls.find((call) => call.name === "my_occurrence")?.params, { p_occurrence: OCCURRENCE_ID });
 
   calls.length = 0;
@@ -195,25 +196,23 @@ test("occurrence INSERT and UPDATE request only id, then read through the owner 
   assert.equal(calls.some((call) => call.kind === "query" && call.table === "occurrences" && call.columns === "*"), false);
 });
 
-test("status and exact coordinates use authorized RPC wrappers", async () => {
-  const { client, calls } = clientMock((call) => ({
-    data: call.table === "sightings" ? { id: PET_ID } : null, error: null,
-  }));
+test("sighting uses atomic RPC and transmits approximate region", async () => {
+  const { client, calls } = clientMock(call => ({data:call.name === "create_sighting_v2" ? PET_ID : null,error:null}));
   const store = createRemoteStore(client);
   await store.setOccurrenceStatus(OCCURRENCE_ID, "reunited");
-  await store.createSighting({
+  const row = await store.createSighting({
     occurrence_id: OCCURRENCE_ID, observed_at: "2026-10-20T20:00:00.000Z",
     area_description: "Centro", description: "Vi um animal parecido.",
-    latitude: -15.6, longitude: -56.1,
-  });
-  assert.deepEqual(calls.find((call) => call.name === "set_occurrence_status")?.params,
-    { p_occurrence: OCCURRENCE_ID, p_status: "reunited" });
-  const inserted = calls.find((call) => call.table === "sightings")?.payload;
-  assert.equal(inserted.reporter_id, USER_ID);
-  assert.equal("latitude" in inserted, false);
-  assert.equal("longitude" in inserted, false);
-  assert.deepEqual(calls.find((call) => call.name === "add_sighting_coordinates")?.params,
-    { p_sighting: PET_ID, p_lat: -15.6, p_lon: -56.1 });
+  }, {latitude:-15.6032,longitude:-56.1017,description:"Centro",consent:true});
+  assert.equal(row.id,PET_ID);
+  const rpc = calls.find(call=>call.name==="create_sighting_v2");
+  assert.equal(rpc.params.p_lat,-15.605);
+  assert.equal(rpc.params.p_lon,-56.1);
+  assert.equal(rpc.params.p_consent,true);
+  await store.approveSightingRegion(PET_ID);
+  assert.deepEqual(calls.find(call=>call.name==="review_sighting_v2").params,
+    {p_sighting:PET_ID,p_decision:"reviewed",p_publish:true});
+  assert.equal(calls.some(call=>call.table==="sightings" || call.name==="add_sighting_coordinates"),false);
 });
 
 test("dashboard administrativo usa somente o RPC agregado protegido", async () => {
@@ -442,22 +441,22 @@ test("RPC administrativa ausente informa que a funcionalidade ainda não foi pub
   await assert.rejects(createRemoteStore(client).listAdminUsers(), { code: "NOT_PUBLISHED" });
 });
 
-test("private Storage upload is cleaned when photo metadata is rejected", async () => {
+test("private Storage upload never deletes objects when photo metadata is rejected", async () => {
   const { client, calls } = clientMock((call) => call.table === "occurrence_photos"
-    ? { data: null, error: { code: "42501" } }
+    ? call.action === "insert" ? { data: null, error: { code: "42501" } } : { data: [], error: null }
     : { data: null, error: null });
   const store = createRemoteStore(client);
   const file = new Blob(["image"]);
   Object.defineProperty(file, "type", { value: "image/png" });
   await assert.rejects(store.uploadOccurrencePhoto(OCCURRENCE_ID, file), { code: "DENIED" });
   const upload = calls.find((call) => call.kind === "upload");
-  const metadata = calls.find((call) => call.table === "occurrence_photos");
+  const metadata = calls.find((call) => call.table === "occurrence_photos" && call.action === "insert");
   const cleanup = calls.find((call) => call.kind === "remove");
   assert.match(upload.path, new RegExp(`^${USER_ID}/[0-9a-f-]{36}\\.png$`));
   assert.equal(upload.options.upsert, false);
   assert.equal(metadata.payload.storage_path, upload.path);
   assert.equal(metadata.payload.uploaded_by, USER_ID);
-  assert.deepEqual(cleanup.paths, [upload.path]);
+  assert.equal(cleanup, undefined);
 });
 
 test("invalid photos fail before any remote upload", async () => {
@@ -472,14 +471,19 @@ test("private operations require an Auth user", async () => {
   const { client, calls } = clientMock();
   client.auth.getUser = async () => ({ data: { user: null }, error: null });
   await assert.rejects(createRemoteStore(client).listOwnPets(), { code: "AUTH_REQUIRED" });
+  client.auth.getUser = async () => ({ data: { user: null }, error: Object.assign(new Error("Auth session missing!"), { name: "AuthSessionMissingError" }) });
+  await assert.rejects(createRemoteStore(client).listOwnPets(), { code: "AUTH_REQUIRED" });
   assert.equal(calls.length, 0);
 });
 
-test("empty coordinate input cannot silently become zero degrees", async () => {
+test("invalid coordinate and absent consent are rejected before RPC", async () => {
   const { client, calls } = clientMock();
-  await assert.rejects(createRemoteStore(client).addSightingCoordinates(PET_ID, "", -56),
-    { code: "VALIDATION" });
-  assert.equal(calls.some((call) => call.kind === "rpc"), false);
+  const store = createRemoteStore(client);
+  const input = {occurrence_id:OCCURRENCE_ID,observed_at:"2026-10-20T20:00:00.000Z",area_description:"Centro",description:"Vi um animal parecido."};
+  await assert.rejects(store.createSighting({...input,latitude:1,longitude:2}),{code:"VALIDATION"});
+  await assert.rejects(store.createSighting(input,{latitude:"",longitude:2,consent:true,description:"Centro"}),{code:"VALIDATION"});
+  await assert.rejects(store.createSighting(input,{latitude:1,longitude:2,consent:false,description:"Centro"}),{code:"VALIDATION"});
+  assert.equal(calls.some(call=>call.kind==="rpc"),false);
 });
 
 test("sighting rejects a future observation before it reaches Supabase", async () => {
@@ -493,12 +497,13 @@ test("sighting rejects a future observation before it reaches Supabase", async (
 });
 
 test("pet photographs use the authenticated private folder and metadata", async () => {
-  const { client, calls } = clientMock();
+  const { client, calls } = clientMock((call) => call.action === "select"
+    ? { data: [], error: null } : { data: { id: PET_ID }, error: null });
   const file = new Blob(["image"]);
   Object.defineProperty(file, "type", { value: "image/webp" });
   await createRemoteStore(client).uploadPetPhoto(PET_ID, file);
   const upload = calls.find((call) => call.kind === "upload");
-  const metadata = calls.find((call) => call.table === "pet_photos");
+  const metadata = calls.find((call) => call.table === "pet_photos" && call.action === "insert");
   assert.match(upload.path, new RegExp(`^${USER_ID}/[0-9a-f-]{36}\\.webp$`));
   assert.equal(metadata.payload.pet_id, PET_ID);
   assert.equal(metadata.payload.uploaded_by, USER_ID);
@@ -532,3 +537,12 @@ test("reusing animal photos avoids paths already attached to the occurrence", as
   assert.equal(insert.payload.length, 1);
   assert.equal(insert.payload[0].storage_path, newPath);
 });
+
+for (const [method, table] of [["deletePetPhoto","pet_photos"],["deletePhoto","occurrence_photos"]]) {
+  test(method + " detaches metadata without deleting shared bytes", async () => {
+    const {client,calls}=clientMock(call=>({data:call.action==="delete"?[{id:PET_ID}]:{id:PET_ID,uploaded_by:USER_ID,storage_path:USER_ID+"/shared.png"},error:null}));
+    assert.equal(await createRemoteStore(client)[method](PET_ID),true);
+    assert.ok(calls.some(call=>call.table===table && call.action==="delete"));
+    assert.equal(calls.some(call=>call.kind==="remove"),false);
+  });
+}

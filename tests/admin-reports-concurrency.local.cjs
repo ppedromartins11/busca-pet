@@ -42,7 +42,10 @@ function runLocalSql(sql) {
   const file = path.join(os.tmpdir(), `buscapet-report-race-${randomUUID()}.sql`);
   fs.writeFileSync(file, sql, { flag: "wx" });
   try {
-    execFileSync("cmd.exe", ["/d", "/s", "/c", `npx.cmd supabase db query --local --file ${file}`], {
+    execFileSync(process.platform === "win32" ? "cmd.exe" : "npx",
+      process.platform === "win32"
+        ? ["/d", "/s", "/c", `npx.cmd supabase db query --local --file "${file}"`]
+        : ["supabase", "db", "query", "--local", "--file", file], {
       cwd: process.cwd(), encoding: "utf8", windowsHide: true, stdio: "pipe",
     });
   } finally {

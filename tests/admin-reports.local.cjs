@@ -56,7 +56,10 @@ function runLocalSql(sql) {
   const file = path.join(os.tmpdir(), `buscapet-report-cleanup-${randomUUID()}.sql`);
   fs.writeFileSync(file, sql, { flag: "wx" });
   try {
-    execFileSync("cmd.exe", ["/d", "/s", "/c", `npx.cmd supabase db query --local --file ${file}`], {
+    execFileSync(process.platform === "win32" ? "cmd.exe" : "npx",
+      process.platform === "win32"
+        ? ["/d", "/s", "/c", `npx.cmd supabase db query --local --file "${file}"`]
+        : ["supabase", "db", "query", "--local", "--file", file], {
       cwd: process.cwd(), encoding: "utf8", windowsHide: true, stdio: "pipe",
     });
   } finally {
@@ -146,6 +149,20 @@ function runLocalSql(sql) {
     await context.route("https://**", (route) => route.abort());
     const page = await context.newPage();
     const errors = [];
+    const responseDiagnostics = [];
+    page.on("response", (response) => {
+      if (response.status() >= 400) {
+        const endpoint = new URL(response.url());
+        const phase = new URL(page.url()).hash.split("/")[0];
+        console.error(`[browser HTTP] ${response.request().method()} ${endpoint.origin}${endpoint.pathname} -> ${response.status()} (route: ${phase})`);
+        if (endpoint.pathname === "/auth/v1/user") {
+          responseDiagnostics.push(response.json().then((body) => {
+            const code = body.error_code || body.code;
+            console.error("[auth diagnostic] code:", typeof code === "string" && /^[a-z0-9_]{1,80}$/i.test(code) ? code : "unavailable");
+          }).catch(() => console.error("[auth diagnostic] response not readable")));
+        }
+      }
+    });
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (entry) => { if (entry.type() === "error") errors.push(entry.text()); });
     page.on("dialog", (dialog) => dialog.accept());
@@ -174,13 +191,34 @@ function runLocalSql(sql) {
     assert.equal(commonCounts.error?.code, "42501");
 
     await page.goto(`${base}/#minha-conta`, { waitUntil: "domcontentloaded" });
-    await page.locator('[data-action="logout"]').click();
+    const logoutEndpoint = /\/auth\/v1\/logout(?:\?|$)/;
+    let releaseLogout;
+    const resumeLogout = new Promise((resolve) => { releaseLogout = resolve; });
+    await page.route(logoutEndpoint, async (route) => {
+      if (route.request().method() === "POST") await resumeLogout;
+      await route.continue();
+    });
+    const logoutButton = page.locator('[data-action="logout"]');
+    try {
+      await Promise.all([
+        page.waitForRequest(
+          (request) => request.method() === "POST" && logoutEndpoint.test(request.url()),
+          { timeout: 10_000 },
+        ),
+        logoutButton.click(),
+      ]);
+      assert.match(page.url(), /#minha-conta$/, "login must wait for logout");
+      assert.equal(await page.locator("#real-login").count(), 0);
+      assert.equal(await logoutButton.isDisabled(), true);
+    } finally { releaseLogout(); }
+    await page.waitForURL(/#login$/);
     await page.waitForFunction(() => window.BPAuth.getSession() === null);
-    await page.goto(`${base}/#login`, { waitUntil: "domcontentloaded" });
+    await page.unroute(logoutEndpoint);
     await page.locator('#real-login [name="email"]').fill(moderatorA.email);
     await page.locator('#real-login [name="password"]').fill(moderatorA.password);
     await page.locator('#real-login button[type="submit"]').click();
     await page.waitForURL(/#painel-tutor$/);
+    assert.equal(await page.evaluate(() => window.BPAuth.getSession()?.userId), moderatorA.id);
     await page.goto(`${base}/#admin/moderacao`, { waitUntil: "domcontentloaded" });
     await page.getByRole("heading", { name: "Central de moderação" }).waitFor();
     await page.getByText("Denúncias abertas", { exact: true }).waitFor();
@@ -221,7 +259,7 @@ function runLocalSql(sql) {
     assert.equal(await page.locator("#admin-moderation-query").inputValue(), hiddenOccurrenceId);
     await page.getByText("0 itens encontrados.", { exact: true }).waitFor();
     await page.goto(`${base}/#admin/denuncias`, { waitUntil: "domcontentloaded" });
-    await page.getByRole("heading", { name: "Denúncias" }).waitFor();
+    await page.getByRole("heading", { name: "Denúncias", exact: true }).waitFor();
     await page.locator("#admin-report-query").fill(submittedId);
     await page.getByText("1 denúncia encontrada.", { exact: true }).waitFor();
     const queueText = await page.locator("#admin-report-results").innerText();
@@ -249,6 +287,7 @@ function runLocalSql(sql) {
     assert.equal(statusCheck.data.visibility, "public", "a report decision must not hide the occurrence automatically");
     const publicFeed = await anonymous.from("occurrences").select("id").eq("id", occurrenceId);
     assert.equal(publicFeed.data.length, 1, "the public feed remains available after report resolution");
+    await Promise.all(responseDiagnostics);
     assert.deepEqual(errors, []);
 
     console.log(JSON.stringify({

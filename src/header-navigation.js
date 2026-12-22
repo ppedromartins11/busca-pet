@@ -1,7 +1,7 @@
 /* Navegação compartilhada entre os perfis da interface conectada. */
-export function renderHeaderNavigation({ logged, tutor, business, admin, moderator, localPreview, route, icon }) {
+export function renderHeaderNavigation({ logged, tutor, business, admin, moderator, localPreview, favoritesEnabled = localPreview, route, icon }) {
   const publicLinks = [["home", "Início", "home"], ["mapa", "Mapa da busca", "map"], ["services", "Rede de apoio", "pin"]];
-  const personal = [["painel-tutor", "Painel e meus anúncios", "home"], ["meus-animais", "Meus animais", "paw"], ["agenda", "Agenda", "calendar"], ...(localPreview ? [["favoritos", "Favoritos", "heart"]] : [])];
+  const personal = [["painel-tutor", "Painel e meus anúncios", "home"], ["meus-animais", "Meus animais", "paw"], ["agenda", "Agenda", "calendar"], ...(favoritesEnabled ? [["favoritos", "Favoritos", "heart"]] : [])];
   const roles = [...(business ? [["minha-empresa", "Minha empresa", "paw"]] : []), ...(admin ? [["admin", "Administração", "user"]] : moderator ? [["admin/ocorrencias", "Moderação", "user"]] : [])];
   const current = path => path.split("/")[0] === route;
   const link = ([path, label, glyph], extra = "") => '<a href="#'+path+'" class="'+extra+(current(path)?" active":"")+'" '+(current(path)?'aria-current="page"':"")+'>'+icon(glyph)+'<span>'+label+'</span></a>';

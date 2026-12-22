@@ -31,6 +31,21 @@ A exclusão remove da coleção JSON a conta, perfis, animais, alertas, avistame
 
 Os testes existentes de regressão e homologação Chromium devem continuar passando. A nova suíte testa favoritos, isolamento, foto, senha e confirmação para exclusão, preservação de outras contas e formatação monetária. A homologação do navegador cobre os fluxos novos e os existentes nas larguras 320, 390, 768 e 1440 px. Os resultados efetivos serão associados aos checks da revisão no GitHub; não se deve afirmar homologação sem execução aprovada.
 
+## Equivalência no modo conectado (V2)
+
+A versão publicada continua local. Na branch `desenvolvimento-v2`, os requisitos também funcionam com Supabase em ambiente descartável:
+
+| Requisito | Implementação conectada | Evidência automatizada |
+|---|---|---|
+| Favoritos | Tabela `favorites` com RLS por titular | `tests/v2-favorites.local.cjs`, `tests/v2-journey.local.cjs` |
+| Perfil | `profiles` e `personal_profiles`, visíveis somente ao titular | `supabase/tests/v2_account.test.sql`, `tests/v2-journey.local.cjs` |
+| Fotografia 256 × 256 | Mesmo recorte no navegador; formato e tamanho conferidos no banco | `supabase/tests/v2_account.test.sql`, `tests/v2-journey.local.cjs` |
+| Exclusão individual | RPC `delete_my_account_v2`: exige entrada com senha nos últimos cinco minutos e recusa contas de moderação | `supabase/tests/v2_account.test.sql`, `tests/auth-real.test.cjs`, `tests/v2-journey.local.cjs` |
+| Recompensas | `reward_cents` validado no banco e exibido enquanto o alerta está ativo | `supabase/tests/v2_occurrence_domain.test.sql`, `tests/v2-journey.local.cjs` |
+| Refatoração | `account-views.js` e `local-account-domain.js` atendem aos dois modos | `npm test` |
+
+A exclusão conectada remove também avistamentos enviados e denúncias recebidas nos alertas da conta. Denúncias feitas sobre alertas de terceiros permanecem sem o autor. Os arquivos de foto perdem o vínculo e deixam de ser acessíveis, mas aguardam limpeza no servidor.
+
 ## Limites e demonstração
 
 Vercel utiliza `npm run build:presentation`. Supabase permanece desativado no build. Todas as permissões e dados são locais, manipuláveis por quem controla o navegador. A preferência de contato não gera envio de mensagem, e a recompensa não representa pagamento intermediado. As contas de demonstração são protegidas de exclusão individual; não use a limpeza integral de dados durante a apresentação. A exclusão não se estende a dispositivos externos. Não há teste físico de Safari ou garantia de comportamento concorrente em múltiplas abas.

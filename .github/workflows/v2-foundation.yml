@@ -1,0 +1,167 @@
+name: BuscaPet V2 - Fundação
+
+on:
+  push:
+    branches: [desenvolvimento-v2]
+  pull_request:
+    branches: [desenvolvimento-v2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-foundation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Sintaxe, testes e builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build:presentation
+      - name: Build conectado com configuração fictícia (somente compilação)
+        env:
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_example_test_only_1234
+        run: npm run build:connected
+  database:
+    name: PostgreSQL descartável - migrations, pgTAP e lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Conferir Docker e CLI local
+        run: |
+          docker info
+          npm exec -- supabase --version
+      - name: Conferir migration consolidada de hardening
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(supabase/migrations/*_v2_contract_hardening.sql)
+          test "${#files[@]}" -eq 1
+          test "${files[0]}" = "supabase/migrations/20261208204606_v2_contract_hardening.sql"
+      - name: Iniciar ambiente isolado
+        # Studio e analytics não são usados por nenhuma suíte deste job.
+        run: npm exec -- supabase start --exclude studio,postgres-meta,logflare,vector
+      - name: Reaplicar migrations sem seed
+        run: npm exec -- supabase db reset --local --no-seed
+      - name: Executar testes SQL
+        run: npm exec -- supabase test db --local
+      - name: Verificar funções SQL da aplicação (sem funções internas PostGIS)
+        run: |
+          npm exec -- supabase db lint --help
+          npm exec -- supabase db lint --local --schema public,buscapet_private --level error --fail-on error
+      - name: Testar proteção de mídia via Storage HTTP local
+        run: |
+          set -euo pipefail
+          node --check tests/v2-storage-hardening.local.cjs
+          npm exec -- supabase status --help
+          envfile="$(mktemp)"
+          trap 'rm -f "$envfile"' EXIT
+          npm exec -- supabase status -o env > "$envfile"
+          source "$envfile"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" node tests/v2-storage-hardening.local.cjs
+      - name: Testar cadastro e login via Auth HTTP local
+        run: |
+          set -euo pipefail
+          node --check tests/v2-auth.local.cjs
+          envfile="$(mktemp)"
+          trap 'rm -f "$envfile"' EXIT
+          npm exec -- supabase status -o env > "$envfile"
+          source "$envfile"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" node tests/v2-auth.local.cjs
+      - name: Testar carteirinha e agenda do tutor via HTTP local
+        run: |
+          set -euo pipefail
+          node --check tests/v2-tutor-care.local.cjs
+          envfile="$(mktemp)"
+          trap 'rm -f "$envfile"' EXIT
+          npm exec -- supabase status -o env > "$envfile"
+          source "$envfile"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" node tests/v2-tutor-care.local.cjs
+      - name: Testar favoritos e persistência entre sessões via HTTP local
+        run: |
+          set -euo pipefail
+          node --check tests/v2-favorites.local.cjs
+          envfile="$(mktemp)"
+          trap 'rm -f "$envfile"' EXIT
+          npm exec -- supabase status -o env > "$envfile"
+          source "$envfile"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" node tests/v2-favorites.local.cjs
+      - name: Testar ocorrências V2 e contato consentido via HTTP local
+        run: |
+          set -euo pipefail
+          node --check tests/v2-occurrences.local.cjs
+          envfile="$(mktemp)"
+          trap 'rm -f "$envfile"' EXIT
+          npm exec -- supabase status -o env > "$envfile"
+          source "$envfile"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" node tests/v2-occurrences.local.cjs
+      - name: Testar fotos compartilhadas, capa, limite e contato via HTTP local
+        run: |
+          set -euo pipefail
+          node --check tests/v2-photos.local.cjs
+          envfile="$(mktemp)"
+          trap 'rm -f "$envfile"' EXIT
+          npm exec -- supabase status -o env > "$envfile"
+          source "$envfile"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" node tests/v2-photos.local.cjs
+      - name: Instalar Chromium para os testes de navegador
+        run: npm exec -- playwright-core install --with-deps chromium
+      - name: Homologar jornada integrada, moderação, denúncias e concorrência no Supabase local
+        run: |
+          set -euo pipefail
+          envfile="$(mktemp)"
+          logfile="$(mktemp)"
+          vite_pid=""
+          cleanup() {
+            if [ -n "$vite_pid" ]; then kill "$vite_pid" 2>/dev/null || true; fi
+            rm -f "$envfile" "$logfile"
+          }
+          trap cleanup EXIT
+          npm exec -- supabase status -o env > "$envfile"
+          source "$envfile"
+          export SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+          export BASE_URL="http://127.0.0.1:5177"
+          VITE_SUPABASE_URL="$API_URL" VITE_SUPABASE_PUBLISHABLE_KEY="$ANON_KEY" ./node_modules/.bin/vite --host 127.0.0.1 --port 5177 --strictPort > "$logfile" 2>&1 &
+          vite_pid=$!
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent "$BASE_URL" > /dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent "$BASE_URL" > /dev/null
+          npm run test:browser:v2-journey:local
+          npm run test:browser:admin-moderation:local
+          npm run test:browser:admin-reports:local
+          npm run test:browser:admin-reports:concurrency:local
+      - name: Guardar migrations V2 validadas
+        uses: actions/upload-artifact@v4
+        with:
+          name: v2-domain-migrations
+          path: |
+            supabase/migrations/*_v2_tutor_domain.sql
+            supabase/migrations/*_v2_occurrence_domain.sql
+            supabase/migrations/*_v2_sighting_domain.sql
+            supabase/migrations/*_v2_media_business_profile.sql
+            supabase/migrations/*_v2_contract_hardening.sql
+          if-no-files-found: error
+          retention-days: 7
+      - name: Encerrar ambiente
+        if: always()
+        run: npm exec -- supabase stop
