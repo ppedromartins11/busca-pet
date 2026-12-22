@@ -1,6 +1,6 @@
 /* Termos e privacidade do modo conectado. O modo de apresentação usa os próprios textos. */
 // Dados públicos: aparecem no site e neste repositório.
-export const operator = { name: "", contact: "" };
+export const operator = { name: "Pedro Paulo Martins de Avila", contact: "ppedro.dev@hotmail.com" };
 export const legalVersion = "22/12/2026";
 
 export function connectedLegal(route, { name, contact } = operator) {
