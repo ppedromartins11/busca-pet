@@ -1,6 +1,6 @@
 /* Interface conectada: dados reais via publishable key, Auth e RLS. */
 import { createSearchMap, createPointPicker, MAP_CATEGORY_META } from "./search-map.js";
-import hexPhotoUrl from "../assets/hex.png";
+import hexPhotoUrl from "../assets/hero.webp";
 import { localServices, mapUrl, nearbyMapUrl, findNearbyServices } from "./nearby-services.js";
 import { drawPoster } from "./pet-poster.js";
 import { createAlertPhotoLoader } from "./alert-photo-loader.js";
