@@ -459,7 +459,7 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
   }
   function servicesPage() {
     destroyMap();
-    setPage(shell("Rede de apoio", "Localize clínicas veterinárias e pet shops e encontre formas de ajudar.", `<section class="support-intro"><div><h2>Como você pode ajudar</h2><p>Compartilhe alertas na região, consulte estabelecimentos e envie informações úteis ao tutor.</p></div><a class="btn primary" href="#mapa">${icon("map")}Mapa da busca</a></section><section class="support-directory" aria-labelledby="partners-heading"><h2 id="partners-heading">Clínicas e pet shops</h2><p>Encontre serviços próximos com sua autorização de localização ou consulte estabelecimentos de Campo Grande (MS) com contatos publicados. Os estabelecimentos listados são independentes do BuscaPet; confirme informações e disponibilidade antes de visitar.</p><div class="actions"><button class="btn primary" type="button" data-action="find-nearby-services">Encontrar perto de mim</button><a class="btn secondary" href="${mapUrl("clínica veterinária pet shop Campo Grande MS")}" target="_blank" rel="noopener noreferrer">Buscar no mapa</a></div><p class="hint" id="service-search-status" role="status" aria-live="polite">Mostrando serviços com informações públicas de Campo Grande (MS). A localização só será solicitada ao tocar no botão; será consultada no OpenStreetMap e não será salva no BuscaPet.</p><div id="service-results">${serviceCards(localServices)}</div><p class="hint" id="service-map-fallback"></p><section class="support-directory" aria-labelledby="registered-business-heading"><h2 id="registered-business-heading">Empresas cadastradas no BuscaPet</h2><p>Conheça os serviços de empresas cadastradas e aprovadas pela equipe do BuscaPet.</p><div class="actions"><a class="btn primary" href="#cadastro-empresa">Cadastrar minha empresa</a></div><p id="registered-business-count" class="hint" role="status">Consultando empresas cadastradas...</p><label id="registered-business-filter-label" hidden>Buscar empresa ou cidade<input class="control" id="registered-business-filter" type="search" maxlength="100" placeholder="Nome, serviço, cidade ou bairro" hidden></label><div id="registered-business-results" aria-live="polite"><p>Carregando empresas...</p></div></section><h2>Orientações para apoiar um tutor</h2><p>Não publique endereço residencial nem localização exata do animal. Informe data, bairro e características do avistamento e evite abordagens que possam assustá-lo.</p></section>`, false), "Rede de apoio");
+    setPage(shell("Rede de apoio", "Localize clínicas veterinárias e pet shops e encontre formas de ajudar.", `<section class="support-intro"><div><h2>Como você pode ajudar</h2><p>Compartilhe alertas na região, consulte estabelecimentos e envie informações úteis ao tutor.</p></div><a class="btn primary" href="#mapa">${icon("map")}Mapa da busca</a></section><section class="support-directory" aria-labelledby="partners-heading"><h2 id="partners-heading">Clínicas e pet shops</h2><p>Encontre serviços próximos com sua autorização de localização ou consulte estabelecimentos de Campo Grande (MS) com contatos publicados. Os estabelecimentos listados são independentes do BuscaPet; confirme informações e disponibilidade antes de visitar.</p><div class="actions"><button class="btn primary" type="button" data-action="find-nearby-services">Encontrar perto de mim</button><a class="btn secondary" href="${mapUrl("clínica veterinária pet shop Campo Grande MS")}" target="_blank" rel="noopener noreferrer">Buscar no mapa</a></div><p class="hint" id="service-search-status" role="status" aria-live="polite">Mostrando serviços com informações públicas de Campo Grande (MS). A localização só será solicitada ao tocar no botão; será consultada no OpenStreetMap e não será salva no BuscaPet.</p><div id="service-results">${serviceCards(localServices)}</div><p class="hint" id="service-map-fallback"></p>${localPreview ? `<section class="support-directory" aria-labelledby="registered-business-heading"><h2 id="registered-business-heading">Empresas cadastradas no BuscaPet</h2><p>Conheça os serviços de empresas cadastradas e aprovadas pela equipe do BuscaPet.</p><div class="actions"><a class="btn primary" href="#cadastro-empresa">Cadastrar minha empresa</a></div><p id="registered-business-count" class="hint" role="status">Consultando empresas cadastradas...</p><label id="registered-business-filter-label" hidden>Buscar empresa ou cidade<input class="control" id="registered-business-filter" type="search" maxlength="100" placeholder="Nome, serviço, cidade ou bairro" hidden></label><div id="registered-business-results" aria-live="polite"><p>Carregando empresas...</p></div></section>` : ""}<h2>Orientações para apoiar um tutor</h2><p>Não publique endereço residencial nem localização exata do animal. Informe data, bairro e características do avistamento e evite abordagens que possam assustá-lo.</p></section>`, false), "Rede de apoio");
     if (localPreview) void loadRegisteredBusinesses(generation);
   }
   function findNearbyOnRequest(button) {
@@ -579,10 +579,10 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
     }
   }
   async function detail(id, ticket) {
-    if (!UUID.test(id)) return unavailable("Alerta indisponível");
+    if (!UUID.test(id)) return unavailable("Alerta indisponível", "Este alerta não existe, foi removido ou não está público.");
     const row = await D.getOccurrence(id);
     if (ticket !== generation) return;
-    if (!row) return unavailable("Alerta indisponível");
+    if (!row) return unavailable("Alerta indisponível", "Este alerta não existe, foi removido ou não está público.");
     if (!localPreview) {
       const details = await D.getOccurrenceAnimalDetails(id);
       if (ticket !== generation) return;
@@ -670,7 +670,7 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
   async function matchesPage(id, ticket) {
     if (!localPreview || !UUID.test(id)) return unavailable("Correspondências indisponíveis");
     const row = await D.getPublicPosterData(id);
-    if (!row || row.status !== "active") return unavailable("Alerta indisponível");
+    if (!row || row.status !== "active") return unavailable("Alerta indisponível", "Este alerta não existe, foi removido ou não está público.");
     const ranked = await D.listPossibleMatches(id);
     if (ticket !== generation) return;
     const cards = ranked.map(({ occurrence, reasons }) =>
@@ -877,7 +877,7 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
   async function petForm(id, ticket) {
     const row = id ? await D.getPet(id) : null;
     if (ticket !== generation) return;
-    if (id && !row) return unavailable("Animal indisponível");
+    if (id && !row) return unavailable("Animal indisponível", "Este animal não existe, foi excluído ou pertence a outra conta.");
     setPage(shell(id ? "Editar animal" : "Cadastrar animal", "Dados visíveis somente para você nesta área.", `<form class="form form-page" id="real-pet-form" data-id="${esc(id || "")}"><div class="form-grid"><label>Nome ou identificação *<input class="control" name="name" value="${esc(row?.name || "")}" maxlength="80" required></label><label>Espécie *<select class="control" name="species" required>${Object.entries(species).map(([key, label]) => `<option value="${key}" ${row?.species === key ? "selected" : ""}>${label}</option>`).join("")}</select></label><label>Raça<input class="control" name="breed" value="${esc(row?.breed || "")}" maxlength="120"></label><label>Sexo<select class="control" name="sex"><option value="">Não informado</option><option value="female" ${row?.sex === "female" ? "selected" : ""}>Fêmea</option><option value="male" ${row?.sex === "male" ? "selected" : ""}>Macho</option><option value="unknown" ${row?.sex === "unknown" ? "selected" : ""}>Desconhecido</option></select></label><label>Porte<select class="control" name="size"><option value="">Não informado</option><option value="small" ${row?.size === "small" ? "selected" : ""}>Pequeno</option><option value="medium" ${row?.size === "medium" ? "selected" : ""}>Médio</option><option value="large" ${row?.size === "large" ? "selected" : ""}>Grande</option><option value="unknown" ${row?.size === "unknown" ? "selected" : ""}>Desconhecido</option></select></label><label>Pelagem<input class="control" name="coat_description" value="${esc(row?.coat_description || "")}" maxlength="500"></label><label class="full">Características marcantes<textarea class="control" name="distinctive_features" maxlength="500">${esc(row?.distinctive_features || "")}</textarea></label><label class="full">Fotografias<input class="control" id="pet-photo-input" type="file" name="pet_photos" accept="image/jpeg,image/png,image/webp" multiple><span class="hint">Foto de capa e até quatro fotos adicionais. JPEG, PNG ou WebP, até 5 MiB por arquivo.</span></label><div class="photo-preview-list full" id="pet-photo-preview" aria-live="polite"></div></div>${id ? '<section><h2 class="section-heading">Fotos cadastradas</h2><div class="photo-gallery" id="pet-photo-gallery" data-count="0" aria-live="polite"></div></section>' : ""}<p class="form-error" role="alert"></p><div class="actions"><button class="btn primary" type="submit">Salvar animal</button><a class="btn secondary" href="#meus-animais">Cancelar</a></div></form>`, true), id ? "Editar animal" : "Cadastrar animal");
     enableDraft(document.querySelector("#real-pet-form"), "pet", id || "new", ["name", "species", "breed", "sex", "size", "coat_description", "distinctive_features"], row?.updated_at);
     if (id) void showPetPhotos(id, ticket, "pet-photo-gallery");
@@ -885,7 +885,7 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
   async function petDetail(id, ticket) {
     const row = await D.getPet(id);
     if (ticket !== generation) return;
-    if (!row) return unavailable("Animal indisponível");
+    if (!row) return unavailable("Animal indisponível", "Este animal não existe, foi excluído ou pertence a outra conta.");
     setPage(shell(row.name, "Cadastro privado do animal.", `<div class="photo-gallery" id="pet-photo-gallery" data-count="0" aria-live="polite"></div><dl class="account-details"><div><dt>Espécie</dt><dd>${species[row.species]}</dd></div><div><dt>Raça</dt><dd>${esc(row.breed || "Não informada")}</dd></div><div><dt>Pelagem</dt><dd>${esc(row.coat_description || "Não informada")}</dd></div><div><dt>Características</dt><dd>${esc(row.distinctive_features || "Não informadas")}</dd></div></dl><div class="actions"><a class="btn primary" href="${url("editar-animal", id)}">Editar</a><button class="btn danger" data-action="delete-pet" data-id="${esc(id)}">Excluir animal</button>${tutorCare ? `<a class="btn primary" href="${url("carteirinha", id)}">Carteirinha digital</a><a class="btn secondary" href="${url("agenda", id)}">Agenda deste animal</a>` : ""}<a class="btn secondary" href="#meus-animais">Voltar</a></div>`, true), row.name);
     void showPetPhotos(id, ticket, "pet-photo-gallery");
     if (localPreview) {
@@ -904,7 +904,7 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
     if (!tutorCare || !UUID.test(id)) return unavailable("Carteirinha indisponível");
     const [pet, card] = await Promise.all([D.getPet(id), D.getPetCard(id)]);
     if (ticket !== generation) return;
-    if (!pet) return unavailable("Animal indisponível");
+    if (!pet) return unavailable("Animal indisponível", "Este animal não existe, foi excluído ou pertence a outra conta.");
     const current = card || {};
     const field = (label, key, limit) =>
       `<label>${label}<textarea class="control" name="${key}" maxlength="${limit}" rows="2">${esc(current[key] || "")}</textarea></label>`;
@@ -929,7 +929,7 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
     if (!tutorCare) return unavailable("Agenda indisponível");
     const [pets, entries] = await Promise.all([D.listOwnPets(), D.listCareEvents()]);
     if (ticket !== generation) return;
-    if (petId && !pets.some((pet) => pet.id === petId)) return unavailable("Animal indisponível");
+    if (petId && !pets.some((pet) => pet.id === petId)) return unavailable("Animal indisponível", "Este animal não existe, foi excluído ou pertence a outra conta.");
     const today = nowLocal().slice(0, 10);
     const petsMap = new Map(pets.map((p) => [p.id, p.name]));
     const filtered = entries.filter((entry) => !petId || entry.pet_id === petId)
@@ -958,7 +958,7 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
   async function occurrenceForm(id, type, ticket) {
     const row = id ? await D.getOccurrence(id) : null;
     if (ticket !== generation) return;
-    if (id && (!row || row.is_owner !== true)) return unavailable("Alerta indisponível");
+    if (id && (!row || row.is_owner !== true)) return unavailable("Alerta indisponível", "Este alerta não existe, foi removido ou não está público.");
     if (id && !localPreview) {
       row.contact_whatsapp = await D.getOccurrenceContact(id);
       row.contact_enabled = Boolean(row.contact_whatsapp);
@@ -1618,8 +1618,8 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
       : empty("Nenhum favorito","Salve alertas usando o coração nos cartões.")+'<div class="actions"><a class="btn primary" href="#home">Explorar alertas</a></div>'),"Meus favoritos");
     void showAlertPhotos(rows,ticket,true);
   }
-  function unavailable(heading = "Página indisponível") {
-    setPage(shell(heading, "Este recurso ainda não está disponível nesta versão.", '<a class="btn primary" href="#home">Voltar aos alertas</a>', true), heading);
+  function unavailable(heading = "Página indisponível", text = "Este recurso ainda não está disponível nesta versão.") {
+    setPage(shell(heading, text, '<a class="btn primary" href="#home">Voltar aos alertas</a>', true), heading);
   }
   function legalContent(route) {
     return {
