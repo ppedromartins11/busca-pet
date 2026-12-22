@@ -21,6 +21,7 @@
   --user-text-scale: 1;
   --surface: var(--white);
   --surface-raised: var(--white);
+  --paper: var(--surface);
   --control-bg: var(--white);
   color-scheme: light;
 }
@@ -62,6 +63,9 @@ body {
 }
 [data-theme="dark"] .primary {
   color: #20152d;
+}
+[data-theme="dark"] .danger {
+  background: #3d1f1f;
 }
 [data-theme="dark"] .secondary,
 [data-theme="dark"] .menu-toggle,
@@ -727,7 +731,7 @@ button {
   padding: 0 10px;
   border-radius: 7px;
   color: var(--purple);
-  background: white;
+  background: var(--control-bg);
   font-size: 0.8rem;
   font-weight: 650;
 }
@@ -941,7 +945,7 @@ button {
 .admin-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 30px; }
 .admin-nav { display: grid; align-content: start; gap: 6px; padding-right: 24px; border-right: 1px solid var(--line); }
 .admin-nav a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 10px 12px; border-radius: 9px; color: var(--muted); font-weight: 700; }
-.admin-nav a.active { color: white; background: var(--purple); }
+.admin-nav a.active { color: var(--white); background: var(--purple); }
 .admin-nav .ui-icon { width: 18px; height: 18px; }
 .admin-content { min-width: 0; }
 .admin-content-heading { margin-bottom: 26px; }
@@ -1086,7 +1090,7 @@ button {
 .report-occurrence-id { display: grid; gap: 4px; margin: 16px 0 0; color: var(--muted); font-size: 0.78rem; overflow-wrap: anywhere; }
 .report-occurrence-id code { overflow-wrap: anywhere; }
 .report-confidentiality { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 0.9rem; }
-.admin-user-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
+.admin-user-table-wrap { position: relative; overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
 .admin-user-table-wrap:focus-visible { outline: 3px solid var(--purple); outline-offset: 3px; }
 .admin-user-table { width: 100%; min-width: 760px; border-collapse: collapse; text-align: left; }
 .admin-user-table th,
