@@ -1,0 +1,101 @@
+const {chromium}=require("playwright-core");
+const assert=require("node:assert/strict");
+const path=require("node:path");
+const base=process.env.BASE_URL;
+(async()=>{
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
+ const ctx=await browser.newContext({viewport:{width:1440,height:900},permissions:["geolocation"],geolocation:{latitude:-20.47,longitude:-54.61,accuracy:25}});
+ const page=await ctx.newPage(),errors=[],results=[];
+ page.on("pageerror",e=>{errors.push(e.message);console.log("BROWSER_EXCEPTION",e.message);});
+ await ctx.route("https://*.tile.openstreetmap.org/**",r=>r.abort());
+ await ctx.route("https://*.supabase.co/**",r=>r.abort());
+ await ctx.route("https://overpass-api.de/**",r=>r.abort());
+ page.setDefaultTimeout(10000);
+ async function run(name,fn){try{await fn();results.push({name,passed:true});console.log("PASS",name);}catch(e){results.push({name,passed:false});console.log("FAIL",name,e.message,(await page.locator("#real-screen").innerText().catch(()=>"")).slice(0,500));}}
+ async function route(route){await page.goto(base+"/#"+route);await page.waitForFunction(()=>{const h=document.querySelector("#real-screen h1");return h&&!/^(Carregando|Não foi possível carregar)$/.test(h.textContent.trim());});}
+ async function login(email,heading){
+   await route("login");const f=page.locator("#real-login");
+   await f.locator('[name=email]').fill(email);await f.locator('[name=password]').fill("BuscaPet@2026");
+   await f.locator('button[type=submit]').click();await page.getByRole("heading",{name:heading,exact:true}).waitFor();
+ }
+ async function logout(){await route("minha-conta");await page.locator('#real-screen [data-action=logout]').click();await page.getByRole("heading",{name:"Entre no BuscaPet"}).waitFor();}
+ async function state(){return page.evaluate(()=>JSON.parse(localStorage.getItem("bp.modern-preview.v1")));}
+ async function decision(kind,id,action){const f=page.locator('form[data-kind="'+kind+'"][data-id="'+id+'"][data-decision="'+action+'"]');await f.locator('[name=reason]').fill("Ação exclusivamente de auditoria automatizada.");await f.locator('button[type=submit]').click();await page.getByText("Decisão registrada.",{exact:true}).waitFor();}
+ let petId,lostId,foundId,reportId;
+ try{
+  await login("tutor@buscapet.test","Minha área");
+  await run("cadastro de animal sem foto e edição",async()=>{
+   await route("novo-animal");const f=page.locator("#real-pet-form");
+   await f.locator('[name=name]').fill("Animal Auditoria");await f.locator('[name=species]').selectOption("cat");
+   await f.locator('button[type=submit]').click();await page.getByRole("heading",{name:"Animal Auditoria",exact:true}).waitFor();
+   petId=(await state()).pets.find(x=>x.name==="Animal Auditoria").id;
+   await route("editar-animal/"+petId);await f.locator('[name=coat_description]').fill("Pelagem branca e cinza");
+   await f.locator('button[type=submit]').click();await page.getByText("Pelagem branca e cinza",{exact:true}).waitFor();
+  });
+  for(const kind of ["lost","found"]) await run("publicar e recarregar "+kind,async()=>{
+   await route("publicar/"+kind);const f=page.locator("#real-occurrence-form");
+   if(petId)await f.locator('[name=pet_id]').selectOption(petId);
+   await f.locator('[name=city]').fill("Campo Grande");await f.locator('[name=region]').fill("Centro");
+   await f.locator('[name=description]').fill("Registro exclusivo de auditoria "+kind+" sem fotografia.");
+   await f.locator('[name=rights]').check();
+   await f.getByRole("button",{name:"Marcar centro do mapa"}).click();await f.locator('[name=location_consent]').check();
+   await f.locator('[name=location_description]').fill("Praça central");
+   await f.locator('button[type=submit]').click();
+   await page.waitForURL("**/#pet/*");
+   const id=(await state()).occurrences.find(x=>x.description==="Registro exclusivo de auditoria "+kind+" sem fotografia.").id;
+   if(kind==="lost")lostId=id;else foundId=id;
+   await page.reload();await page.getByText("Registro exclusivo de auditoria "+kind+" sem fotografia.",{exact:true}).waitFor();
+  });
+  await run("avistamento, revisão e mapa",async()=>{
+   assert.ok(lostId);await route("avistamento/"+lostId);const f=page.locator("#real-sighting-form");
+   await f.locator('[name=area_description]').fill("Centro da cidade");await f.locator('[name=description]').fill("Animal semelhante avistado próximo à praça central.");
+   await f.getByRole("button",{name:"Marcar centro do mapa"}).click();
+   await f.locator('[name=location_consent]').check();await f.locator('[name=location_description]').fill("Centro da cidade");
+   await f.locator('button[type=submit]').click();await page.getByText("Animal semelhante avistado próximo à praça central.",{exact:true}).waitFor();
+   await page.getByRole("button",{name:"Marcar como revisado"}).click();
+   await page.getByRole("button",{name:"Autorizar região no mapa"}).click();
+   await page.getByRole("button",{name:"Retirar do mapa"}).waitFor();
+  });
+  await run("denunciar e impedir duplicidade",async()=>{
+   assert.ok(lostId);await route("denunciar/"+lostId);const f=page.locator("#real-occurrence-report-form");
+   await f.locator('[name=category]').selectOption("other");await f.locator('[name=description]').fill("Denúncia exclusivamente de auditoria do navegador.");
+   await f.locator('button[type=submit]').click();await page.waitForURL("**/#pet/*");
+   reportId=(await state()).reports.find(x=>x.occurrence_id===lostId).id;
+   await route("denunciar/"+lostId);await page.getByText("Você já enviou uma denúncia ativa",{exact:true}).waitFor();
+  });
+  await logout();await login("admin@buscapet.test","Administração");
+  await run("iniciar análise, aprovar denúncia e restaurar publicação",async()=>{
+   assert.ok(reportId);await route("admin/denuncias/"+reportId);await decision("report",reportId,"in_review");await decision("report",reportId,"resolved");
+   assert.equal((await state()).occurrences.find(x=>x.id===lostId).visibility,"under_review");
+   await route("admin/ocorrencias/"+lostId);await decision("occurrence",lostId,"restore");
+   assert.equal((await state()).occurrences.find(x=>x.id===lostId).visibility,"public");
+  });
+  await logout();await login("tutor@buscapet.test","Minha área");
+  await run("segunda denúncia após decisão anterior",async()=>{
+   await route("denunciar/"+lostId);const f=page.locator("#real-occurrence-report-form");
+   await f.locator('[name=category]').selectOption("duplicate_occurrence");await f.locator('[name=description]').fill("Segunda denúncia de auditoria após decisão anterior.");
+   await f.locator('button[type=submit]').click();await page.waitForURL("**/#pet/*");
+   reportId=(await state()).reports.find(x=>x.description==="Segunda denúncia de auditoria após decisão anterior.").id;
+  });
+  await logout();await login("admin@buscapet.test","Administração");
+  await run("rejeitar denúncia, ocultar e restaurar manualmente",async()=>{
+   await route("admin/denuncias/"+reportId);await decision("report",reportId,"dismissed");await route("admin/ocorrencias/"+lostId);await decision("occurrence",lostId,"hide");await decision("occurrence",lostId,"restore");
+   assert.equal((await state()).occurrences.find(x=>x.id===lostId).visibility,"public");
+  });
+  await run("suspensão e reativação do tutor",async()=>{
+   const id="00000000-0000-4000-8000-000000000001";await route("admin/usuarios/"+id);await decision("user",id,"suspended");
+   assert.equal((await state()).tutorStatus,"suspended");await decision("user",id,"active");assert.equal((await state()).tutorStatus,"active");
+  });
+  await logout();await login("tutor@buscapet.test","Minha área");
+  await run("alterar situação do anúncio e reabrir",async()=>{
+   assert.ok(foundId);await route("pet/"+foundId);await page.locator('[data-action=status][data-status=reunited]').click();await page.locator('[data-action=status][data-status=active]').waitFor();await page.locator('[data-action=status][data-status=active]').click();await page.locator('[data-action=status][data-status=reunited]').waitFor();
+  });
+  await run("upload de fotografia de animal",async()=>{
+   assert.ok(petId);await route("editar-animal/"+petId);const f=page.locator("#real-pet-form");
+   await f.locator('[name=pet_photos]').setInputFiles(path.join(__dirname,"..","assets","hex.png"));
+   await f.locator('button[type=submit]').click();await page.waitForURL("**/#animal/*");await page.locator("#pet-photo-gallery img").waitFor();
+  });
+  console.log("AUDIT_RESULTS",JSON.stringify(results));console.log("BROWSER_ERRORS",JSON.stringify(errors));
+  if(results.some(x=>!x.passed)||errors.length)process.exitCode=1;
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
