@@ -63,7 +63,26 @@ jobs:
           export CHROME_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           test -x "$CHROME_PATH"
           node tests/photo-moderation-regression.browser.cjs
+          npm run test:browser:usability
           npm run test:browser:modern-preview
+
+      - name: Verificar a página inicial conectada com dados fictícios
+        env:
+          BASE_URL: http://127.0.0.1:5173
+          VITE_SUPABASE_URL: http://127.0.0.1:9999
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_example_test_only_1234
+        run: |
+          set -euo pipefail
+          node_modules/.bin/vite --host 127.0.0.1 --port 5173 --strictPort > /tmp/buscapet-dev.log 2>&1 &
+          dev_pid=$!
+          trap 'kill "$dev_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS "http://127.0.0.1:5173/" >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS "http://127.0.0.1:5173/" >/dev/null
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          npm run test:browser:home
 
       - name: Anexar capturas de tela de revisão
         if: always()

@@ -180,8 +180,8 @@ const rows = [
       window.__homeFixture.failureCode = "PGRST205";
       await window.BPRealApp.render();
     });
-    await page.getByRole("alert").getByText("Consulta pública ainda não publicada", { exact: true }).waitFor();
-    await page.getByText("Nenhum dado de demonstração foi exibido.", { exact: false }).waitFor();
+    await page.getByRole("alert").getByText("Alertas temporariamente indisponíveis", { exact: true }).waitFor();
+    await page.getByText("Não foi possível consultar os alertas públicos.", { exact: false }).waitFor();
     await page.evaluate(() => {
       window.__homeFixture.fail = false;
       window.__homeFixture.failureCode = "OFFLINE";
@@ -202,7 +202,11 @@ const rows = [
       await window.BPRealApp.render();
     });
     await page.getByRole("heading", { name: "Minha área" }).waitFor();
-    assert.equal(await page.getByRole("link", { name: "Minha área" }).getAttribute("aria-current"), "page");
+    const personalMenu = page.locator("#real-nav").getByRole("button", { name: "Minha área" });
+    await personalMenu.click();
+    assert.equal(await personalMenu.getAttribute("aria-expanded"), "true");
+    assert.equal(await page.locator("#real-nav").getByRole("link", { name: "Painel e meus anúncios" }).getAttribute("aria-current"), "page");
+    await page.keyboard.press("Escape");
     assert.equal(await page.getByText("Meus animais", { exact: true }).count() >= 1, true);
     const tutorCalls = await page.evaluate(() => window.__homeFixture.rpcCalls);
     assert.deepEqual(tutorCalls, ["my_occurrences"], "Minha Área não pode chamar RPC administrativa");
