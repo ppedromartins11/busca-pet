@@ -1,4 +1,7 @@
 /* Componentes de conta e apresentação de alertas: funções sem estado de navegação. */
+import { normalizeSearch } from "./text-search.js";
+import { ORIGINAL_LIMIT_LABEL, isAcceptedPhoto } from "./photo-preparation.js";
+
 export function rewardLabel(cents) {
   return Number.isSafeInteger(cents) && cents > 0 && cents <= 100000000
     ? (cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}) : "";
@@ -37,7 +40,7 @@ export function accountMarkup(current,profile,{esc,icon,local}) {
     <section class="bp-account-danger"><h2>${local?"Gerenciar dados locais":"Excluir conta"}</h2>${deletion}${local?'<button class="btn danger" data-action="clear-local-preview">Apagar dados deste dispositivo</button>':""}</section>`;
 }
 export async function prepareAvatar(file) {
-  if (!file || !file.size || file.size > 5*1024*1024 || !["image/jpeg","image/png","image/webp"].includes(file.type)) throw Error("Use JPEG, PNG ou WebP de até 5 MiB.");
+  if (!isAcceptedPhoto(file)) throw Error(`Use JPEG, PNG ou WebP de até ${ORIGINAL_LIMIT_LABEL}.`);
   const source=URL.createObjectURL(file);
   try {
     const image=new Image();
@@ -56,12 +59,18 @@ export async function prepareAvatar(file) {
   finally {URL.revokeObjectURL(source);}
 }
 
+const statusLabel = (item, states) => item.type === "found" && item.status === "active"
+  ? "Aguardando responsável" : states[item.status] || "Situação indisponível";
+
+/** Texto único da busca, tanto ao montar a lista quanto ao filtrar enquanto se digita. */
+export function alertSearchText(item, { types, states }) {
+  return normalizeSearch([types[item.type] || "Alerta da comunidade", statusLabel(item, states),
+    item.city, item.region, item.public_reference, item.description].filter(Boolean).join(" "));
+}
+
 export function renderAlertCard(item,{types,states,esc,icon,fmtDate,url,localPreview,favoriteIds,favoritesEnabled = localPreview}) {
     const type = types[item.type] || "Alerta da comunidade";
-    const status = item.type === "found" && item.status === "active" ? "Aguardando responsável" : states[item.status] || "Situação indisponível";
+    const status = statusLabel(item, states);
     const location = [item.region, item.city].filter(Boolean).join(", ") || "Região não informada";
-    const searchable = [type, status, item.city, item.region, item.public_reference, item.description]
-      .filter((value) => typeof value === "string" && value.trim())
-      .join(" ").toLocaleLowerCase("pt-BR");
-    return `<article class="pet occurrence-card" data-occurrence-card data-search="${esc(searchable)}"><div class="photo" data-alert-photo="${esc(item.id)}" aria-busy="true"><span class="photo-placeholder">${icon("paw")}<small>Carregando foto autorizada</small></span></div><div class="pet-body"><div class="card-tags"><span class="tag ${item.type === "found" ? "found" : ""}">${esc(type)}</span><span class="tag occurrence-status">${esc(status)}</span></div><p class="card-kicker">Alerta da comunidade</p><h3>${esc(type)} <span>em ${esc(item.city || "região informada")}</span></h3><p class="pet-description">${esc(item.description || "Sem descrição pública adicional.")}</p><p class="pet-location">${icon("pin")} ${esc(location)}<span>Localização aproximada</span></p>${item.public_reference ? `<p class="card-reference">${esc(item.public_reference)}</p>` : ""}${rewardMarkup(item,{esc,icon})}<div class="card-bottom"><span>${item.type === "found" ? "Encontrado em" : "Visto em"}</span><time datetime="${esc(item.last_seen_at || "")}">${fmtDate(item.last_seen_at)}</time></div><div class="card-footer"><span>Detalhes e avistamentos</span><b aria-hidden="true">Ver alerta →</b></div></div><a class="card-link" href="${url("pet", item.id)}" aria-label="Ver ${esc(type).toLocaleLowerCase("pt-BR")} em ${esc(location)}"></a>${favoritesEnabled && item.visibility === "public" ? favoriteButton(item.id,favoriteIds.has(item.id),{esc,icon},true) : ""}</article>`;
+    return `<article class="pet occurrence-card" data-occurrence-card data-search="${esc(alertSearchText(item, { types, states }))}"><div class="photo" data-alert-photo="${esc(item.id)}" aria-busy="true"><span class="photo-placeholder">${icon("paw")}<small>Carregando foto autorizada</small></span></div><div class="pet-body"><div class="card-tags"><span class="tag ${item.type === "found" ? "found" : ""}">${esc(type)}</span><span class="tag occurrence-status">${esc(status)}</span></div><p class="card-kicker">Alerta da comunidade</p><h3>${esc(type)} <span>em ${esc(item.city || "região informada")}</span></h3><p class="pet-description">${esc(item.description || "Sem descrição pública adicional.")}</p><p class="pet-location">${icon("pin")} ${esc(location)}<span>Localização aproximada</span></p>${item.public_reference ? `<p class="card-reference">${esc(item.public_reference)}</p>` : ""}${rewardMarkup(item,{esc,icon})}<div class="card-bottom"><span>${item.type === "found" ? "Encontrado em" : "Visto em"}</span><time datetime="${esc(item.last_seen_at || "")}">${fmtDate(item.last_seen_at)}</time></div><div class="card-footer"><span>Detalhes e avistamentos</span><b aria-hidden="true">Ver alerta →</b></div></div><a class="card-link" href="${url("pet", item.id)}" aria-label="Ver ${esc(type).toLocaleLowerCase("pt-BR")} em ${esc(location)}"></a>${favoritesEnabled && item.visibility === "public" ? favoriteButton(item.id,favoriteIds.has(item.id),{esc,icon},true) : ""}</article>`;
   }

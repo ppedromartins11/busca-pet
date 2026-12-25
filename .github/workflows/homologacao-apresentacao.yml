@@ -63,6 +63,7 @@ jobs:
           export CHROME_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           test -x "$CHROME_PATH"
           node tests/photo-moderation-regression.browser.cjs
+          npm run test:browser:usability
           npm run test:browser:modern-preview
 
       - name: Anexar capturas de tela de revisão

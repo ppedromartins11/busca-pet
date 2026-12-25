@@ -254,7 +254,7 @@ const base=process.env.BASE_URL;
    await page.locator("#pet-photo-gallery figure").filter({hasText:"Foto de capa"}).waitFor();
    await route("editar/"+lostId);const alert=page.locator("#real-occurrence-form");await alert.locator('[name=reuse_pet_photos]').check();await alert.locator('[name=rights]').check();await alert.locator('button[type=submit]').click();await page.waitForURL("**/#pet/*");await page.locator("#real-photo-gallery img").first().waitFor();
    await page.reload();await page.locator("#real-photo-gallery img").first().waitFor();
-   await route("animal/"+petId);await page.locator('#pet-photo-gallery [data-action=delete-pet-photo]').first().click();await page.waitForFunction(()=>document.querySelectorAll("#pet-photo-gallery img").length===1);
+   await route("animal/"+petId);await page.locator('#pet-photo-gallery [data-action=delete-pet-photo]').first().click();await page.locator('#real-dialog').getByRole("button",{name:"Confirmar"}).click();await page.waitForFunction(()=>document.querySelectorAll("#pet-photo-gallery img").length===1);
    await route("pet/"+lostId);await page.locator("#real-photo-gallery img").first().waitFor();
    await page.locator('#real-photo-gallery [data-action=delete-photo]').first().click();await page.locator('#real-dialog').getByRole("button",{name:"Confirmar"}).click();await page.waitForFunction(()=>document.querySelectorAll("#real-photo-gallery img").length===1);
   });
