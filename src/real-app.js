@@ -5,7 +5,9 @@ import { localServices, mapUrl, nearbyMapUrl, findNearbyServices } from "./nearb
 import { drawPoster } from "./pet-poster.js";
 import { createAlertPhotoLoader } from "./alert-photo-loader.js";
 import { renderHeaderNavigation, closeDesktopMenus, handleDesktopMenuClick } from "./header-navigation.js";
-import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, renderAlertCard } from "./account-views.js";
+import { rewardMarkup, favoriteButton, accountMarkup, prepareAvatar, alertSearchText, renderAlertCard } from "./account-views.js";
+import { matchesSearch } from "./text-search.js";
+import { ORIGINAL_LIMIT_LABEL, isAcceptedPhoto, preparePhoto } from "./photo-preparation.js";
 import { connectedLegal, legalMarkup } from "./connected-legal.js";
 
 (() => {
@@ -170,33 +172,6 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
   function clearFormDraft(form) {
     if (form?.dataset.draftType && user()?.id)
       Drafts?.clear(user().id, form.dataset.draftType, form.dataset.draftId || "new");
-  }
-  async function preparePhoto(file) {
-    const allowed = ["image/jpeg", "image/png", "image/webp"];
-    if (!allowed.includes(file.type) || !file.size || file.size > 5 * 1024 * 1024)
-      throw Error("Escolha uma imagem JPEG, PNG ou WebP de até 5 MiB.");
-    const source = URL.createObjectURL(file);
-    try {
-      const picture = new Image();
-      await new Promise((resolve, reject) => {
-        picture.onload = resolve;
-        picture.onerror = () => reject(Error("Não foi possível ler a imagem."));
-        picture.src = source;
-      });
-      if (!picture.naturalWidth || !picture.naturalHeight || picture.naturalWidth * picture.naturalHeight > 40_000_000)
-        throw Error("A imagem tem dimensões inválidas ou grandes demais.");
-      const scale = Math.min(1, 1600 / Math.max(picture.naturalWidth, picture.naturalHeight));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(picture.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(picture.naturalHeight * scale));
-      const context = canvas.getContext("2d");
-      if (!context) throw Error("Não foi possível preparar a imagem.");
-      context.drawImage(picture, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, file.type, 0.85));
-      if (!blob || blob.type !== file.type || !blob.size || blob.size > 5 * 1024 * 1024)
-        throw Error("A imagem preparada excede 5 MiB. Escolha uma foto menor.");
-      return new File([blob], "foto-sem-metadados", { type: file.type });
-    } finally { URL.revokeObjectURL(source); }
   }
   function routeInfo() {
     const [hashPath = "", rawQuery = ""] = location.hash.replace(/^#/, "").split("?");
@@ -539,11 +514,9 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
   }
   function homeContent({ phase = "ready", rows = [], error = null } = {}) {
     const ready = phase === "ready";
-    const term = filters.query.trim().toLocaleLowerCase("pt-BR");
     const shown = ready ? rows.filter((row) => (!filters.type || row.type === filters.type)
       && (!filters.status || row.status === filters.status)
-      && (!term || [row.city, row.region, row.public_reference, row.description]
-        .some((value) => String(value || "").toLocaleLowerCase("pt-BR").includes(term)))) : [];
+      && matchesSearch(alertSearchText(row, { types, states }), filters.query)) : [];
     const hasFilters = Boolean(filters.query || filters.type || filters.status);
     const controlsDisabled = !ready;
     const contractUnavailable = error?.code === "NOT_PUBLISHED";
@@ -878,7 +851,7 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
     const row = id ? await D.getPet(id) : null;
     if (ticket !== generation) return;
     if (id && !row) return unavailable("Animal indisponível", "Este animal não existe, foi excluído ou pertence a outra conta.");
-    setPage(shell(id ? "Editar animal" : "Cadastrar animal", "Dados visíveis somente para você nesta área.", `<form class="form form-page" id="real-pet-form" data-id="${esc(id || "")}"><div class="form-grid"><label>Nome ou identificação *<input class="control" name="name" value="${esc(row?.name || "")}" maxlength="80" required></label><label>Espécie *<select class="control" name="species" required>${Object.entries(species).map(([key, label]) => `<option value="${key}" ${row?.species === key ? "selected" : ""}>${label}</option>`).join("")}</select></label><label>Raça<input class="control" name="breed" value="${esc(row?.breed || "")}" maxlength="120"></label><label>Sexo<select class="control" name="sex"><option value="">Não informado</option><option value="female" ${row?.sex === "female" ? "selected" : ""}>Fêmea</option><option value="male" ${row?.sex === "male" ? "selected" : ""}>Macho</option><option value="unknown" ${row?.sex === "unknown" ? "selected" : ""}>Desconhecido</option></select></label><label>Porte<select class="control" name="size"><option value="">Não informado</option><option value="small" ${row?.size === "small" ? "selected" : ""}>Pequeno</option><option value="medium" ${row?.size === "medium" ? "selected" : ""}>Médio</option><option value="large" ${row?.size === "large" ? "selected" : ""}>Grande</option><option value="unknown" ${row?.size === "unknown" ? "selected" : ""}>Desconhecido</option></select></label><label>Pelagem<input class="control" name="coat_description" value="${esc(row?.coat_description || "")}" maxlength="500"></label><label class="full">Características marcantes<textarea class="control" name="distinctive_features" maxlength="500">${esc(row?.distinctive_features || "")}</textarea></label><label class="full">Fotografias<input class="control" id="pet-photo-input" type="file" name="pet_photos" accept="image/jpeg,image/png,image/webp" multiple><span class="hint">Foto de capa e até quatro fotos adicionais. JPEG, PNG ou WebP, até 5 MiB por arquivo.</span></label><div class="photo-preview-list full" id="pet-photo-preview" aria-live="polite"></div></div>${id ? '<section><h2 class="section-heading">Fotos cadastradas</h2><div class="photo-gallery" id="pet-photo-gallery" data-count="0" aria-live="polite"></div></section>' : ""}<p class="form-error" role="alert"></p><div class="actions"><button class="btn primary" type="submit">Salvar animal</button><a class="btn secondary" href="#meus-animais">Cancelar</a></div></form>`, true), id ? "Editar animal" : "Cadastrar animal");
+    setPage(shell(id ? "Editar animal" : "Cadastrar animal", "Dados visíveis somente para você nesta área.", `<form class="form form-page" id="real-pet-form" data-id="${esc(id || "")}"><div class="form-grid"><label>Nome ou identificação *<input class="control" name="name" value="${esc(row?.name || "")}" maxlength="80" required></label><label>Espécie *<select class="control" name="species" required>${Object.entries(species).map(([key, label]) => `<option value="${key}" ${row?.species === key ? "selected" : ""}>${label}</option>`).join("")}</select></label><label>Raça<input class="control" name="breed" value="${esc(row?.breed || "")}" maxlength="120"></label><label>Sexo<select class="control" name="sex"><option value="">Não informado</option><option value="female" ${row?.sex === "female" ? "selected" : ""}>Fêmea</option><option value="male" ${row?.sex === "male" ? "selected" : ""}>Macho</option><option value="unknown" ${row?.sex === "unknown" ? "selected" : ""}>Desconhecido</option></select></label><label>Porte<select class="control" name="size"><option value="">Não informado</option><option value="small" ${row?.size === "small" ? "selected" : ""}>Pequeno</option><option value="medium" ${row?.size === "medium" ? "selected" : ""}>Médio</option><option value="large" ${row?.size === "large" ? "selected" : ""}>Grande</option><option value="unknown" ${row?.size === "unknown" ? "selected" : ""}>Desconhecido</option></select></label><label>Pelagem<input class="control" name="coat_description" value="${esc(row?.coat_description || "")}" maxlength="500"></label><label class="full">Características marcantes<textarea class="control" name="distinctive_features" maxlength="500">${esc(row?.distinctive_features || "")}</textarea></label><label class="full">Fotografias<input class="control" id="pet-photo-input" type="file" name="pet_photos" accept="image/jpeg,image/png,image/webp" multiple><span class="hint">Foto de capa e até quatro fotos adicionais. JPEG, PNG ou WebP, até ${ORIGINAL_LIMIT_LABEL} por arquivo.</span></label><div class="photo-preview-list full" id="pet-photo-preview" aria-live="polite"></div></div>${id ? '<section><h2 class="section-heading">Fotos cadastradas</h2><div class="photo-gallery" id="pet-photo-gallery" data-count="0" aria-live="polite"></div></section>' : ""}<p class="form-error" role="alert"></p><div class="actions"><button class="btn primary" type="submit">Salvar animal</button><a class="btn secondary" href="#meus-animais">Cancelar</a></div></form>`, true), id ? "Editar animal" : "Cadastrar animal");
     enableDraft(document.querySelector("#real-pet-form"), "pet", id || "new", ["name", "species", "breed", "sex", "size", "coat_description", "distinctive_features"], row?.updated_at);
     if (id) void showPetPhotos(id, ticket, "pet-photo-gallery");
   }
@@ -978,7 +951,7 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
     }
     const traitSelect = (name,label,options,value) => `<label>${label}<select class="control" name="${name}">${Object.entries(options).map(([key,title])=>`<option value="${key}" ${key === (value || "unknown") ? "selected" : ""}>${title}</option>`).join("")}</select></label>`;
     const foundFields = `<h2 class="section-heading full">Características do animal encontrado</h2>${traitSelect("found_species","Espécie",{unknown:"Não identificada",dog:"Cão",cat:"Gato",other:"Outro"},traits.species)}${traitSelect("found_size","Porte",{unknown:"Não identificado",small:"Pequeno",medium:"Médio",large:"Grande"},traits.size)}${traitSelect("found_sex","Sexo",{unknown:"Não identificado",female:"Fêmea",male:"Macho"},traits.sex)}<label>Raça (se souber)<input class="control" name="found_breed" maxlength="120" value="${esc(traits.breed || "")}"></label><label class="full">Cor e pelagem<input class="control" name="found_coat" maxlength="500" value="${esc(traits.coat_description || "")}"></label><p class="hint full">Não é necessário cadastrar este animal na sua conta. Informe apenas o que conseguiu observar.</p>`;
-    setPage(shell(id ? "Editar alerta" : types[kind], kind === "found" ? "Informe onde encontrou o animal e como o tutor poderá entrar em contato." : "Escolha um animal para reaproveitar os dados e as fotos autorizadas.", `<form class="form form-page" id="real-occurrence-form" data-id="${esc(id || "")}" data-unpublished="${row?.visibility === "private" && localPreview ? "true" : "false"}"><input type="hidden" name="type" value="${kind}"><div class="form-grid">${kind === "lost" ? `<label>Animal vinculado<select class="control" name="pet_id" id="occurrence-pet" ${!localPreview ? (id ? "disabled" : "required") : ""}><option value="">${localPreview ? "Sem vínculo" : "Selecione um animal"}</option>${pets.map((pet) => `<option value="${esc(pet.id)}" ${pet.id === row?.pet_id ? "selected" : ""}>${esc(pet.name)}</option>`).join("")}</select></label><p class="hint" id="occurrence-pet-hint">O animal precisa pertencer à sua conta. <a href="#novo-animal">Cadastrar animal</a></p>` : (localPreview || !id) ? foundFields : '<p class="hint full">Características registradas na publicação; não são alteradas neste formulário.</p>'}<label>Cidade *<input class="control" name="city" value="${esc(row?.city || "")}" maxlength="80" required></label><label>Bairro ou região *<input class="control" name="region" value="${esc(row?.region || "")}" maxlength="100" required></label><label>Referência pública aproximada<input class="control" name="public_reference" value="${esc(row?.public_reference || "")}" maxlength="200"></label><label>${kind === "found" ? "Data e hora do encontro" : "Última vez que foi visto"} *<input class="control" type="datetime-local" name="last_seen_at" value="${row?.last_seen_at ? esc(new Date(new Date(row.last_seen_at).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)) : nowLocal()}" max="${nowLocal()}" required></label>${kind === "lost" ? `<label>Recompensa opcional (R$)<input class="control" type="number" min="0" max="1000000" step="0.01" name="reward" value="${row ? (row.reward_cents / 100).toFixed(2) : ""}"></label>` : ""}<label class="full">Descrição *<textarea class="control" name="description" minlength="10" maxlength="2000" required>${esc(row?.description || "")}</textarea></label><label class="full">${kind === "found" ? "WhatsApp para contato do tutor (obrigatório em alerta público)" : "WhatsApp para receber pistas (opcional)"}<input class="control" name="contact_whatsapp" type="tel" autocomplete="tel" inputmode="tel" maxlength="22" placeholder="(67) 99999-9999" value="${esc(row?.contact_whatsapp ? row.contact_whatsapp.replace(/^55/, "") : "")}"><span class="hint">Informe um número brasileiro com DDD. Disponível apenas a contas autenticadas e autorizadas.</span></label><label class="check-label full"><input type="checkbox" name="contact_enabled" ${row?.contact_enabled ? "checked" : ""}><span>${kind === "found" ? "Autorizo que o tutor entre em contato comigo pelo WhatsApp após preencher o formulário." : "Autorizo que pessoas com pistas reais abram uma conversa comigo pelo WhatsApp após preencher o formulário."}</span></label>${row?.visibility === "private" && localPreview ? `<p class="hint full">Este registro ainda não foi publicado. Ao salvar, ele ficará disponível publicamente. Confira as informações antes de continuar.</p>` : ""}${kind === "lost" ? `<label class="check-label full"><input type="checkbox" name="reuse_pet_photos"><span>Adicionar fotos cadastradas do meu animal a este alerta.</span></label><p class="hint full">A confirmação associa até cinco fotos do animal a este alerta. Elas só aparecem no feed se o alerta for público.</p>` : ""}<label class="full">${id ? "Substituir foto principal (opcional)" : kind === "found" ? "Fotos do animal encontrado (opcional)" : "Fotos do anúncio (opcional)"}<input class="control" type="file" name="photo" ${!id ? "multiple" : ""} accept="image/jpeg,image/png,image/webp"><span class="hint">JPEG, PNG ou WebP, até 5 MiB. ${id ? "Selecione outra foto para substituir a principal. As demais fotos serão preservadas." : "Você pode selecionar até cinco fotos. As imagens são reprocessadas para remover metadados antes do envio."}</span></label></div><label class="check-label"><input type="checkbox" name="rights" required><span>Confirmo que posso usar as informações e a foto.</span></label><p class="form-error" role="alert"></p><div class="actions"><button class="btn primary" type="submit">${row?.visibility === "private" && localPreview ? "Salvar e publicar" : id ? "Salvar alterações" : "Publicar alerta"}</button><a class="btn secondary" href="${id ? url("pet", id) : "#home"}">Cancelar</a></div></form>`, true), id ? "Editar alerta" : types[kind]);
+    setPage(shell(id ? "Editar alerta" : types[kind], kind === "found" ? "Informe onde encontrou o animal e como o tutor poderá entrar em contato." : "Escolha um animal para reaproveitar os dados e as fotos autorizadas.", `<form class="form form-page" id="real-occurrence-form" data-id="${esc(id || "")}" data-unpublished="${row?.visibility === "private" && localPreview ? "true" : "false"}"><input type="hidden" name="type" value="${kind}"><div class="form-grid">${kind === "lost" ? `<label>Animal vinculado<select class="control" name="pet_id" id="occurrence-pet" ${!localPreview ? (id ? "disabled" : "required") : ""}><option value="">${localPreview ? "Sem vínculo" : "Selecione um animal"}</option>${pets.map((pet) => `<option value="${esc(pet.id)}" ${pet.id === row?.pet_id ? "selected" : ""}>${esc(pet.name)}</option>`).join("")}</select></label><p class="hint" id="occurrence-pet-hint">O animal precisa pertencer à sua conta. <a href="#novo-animal">Cadastrar animal</a></p>` : (localPreview || !id) ? foundFields : '<p class="hint full">Características registradas na publicação; não são alteradas neste formulário.</p>'}<label>Cidade *<input class="control" name="city" value="${esc(row?.city || "")}" maxlength="80" required></label><label>Bairro ou região *<input class="control" name="region" value="${esc(row?.region || "")}" maxlength="100" required></label><label>Referência pública aproximada<input class="control" name="public_reference" value="${esc(row?.public_reference || "")}" maxlength="200"></label><label>${kind === "found" ? "Data e hora do encontro" : "Última vez que foi visto"} *<input class="control" type="datetime-local" name="last_seen_at" value="${row?.last_seen_at ? esc(new Date(new Date(row.last_seen_at).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)) : nowLocal()}" max="${nowLocal()}" required></label>${kind === "lost" ? `<label>Recompensa opcional (R$)<input class="control" type="number" min="0" max="1000000" step="0.01" name="reward" value="${row ? (row.reward_cents / 100).toFixed(2) : ""}"></label>` : ""}<label class="full">Descrição *<textarea class="control" name="description" minlength="10" maxlength="2000" required>${esc(row?.description || "")}</textarea></label><label class="full">${kind === "found" ? "WhatsApp para contato do tutor (obrigatório em alerta público)" : "WhatsApp para receber pistas (opcional)"}<input class="control" name="contact_whatsapp" type="tel" autocomplete="tel" inputmode="tel" maxlength="22" placeholder="(67) 99999-9999" value="${esc(row?.contact_whatsapp ? row.contact_whatsapp.replace(/^55/, "") : "")}"><span class="hint">Informe um número brasileiro com DDD. Disponível apenas a contas autenticadas e autorizadas.</span></label><label class="check-label full"><input type="checkbox" name="contact_enabled" ${row?.contact_enabled ? "checked" : ""}><span>${kind === "found" ? "Autorizo que o tutor entre em contato comigo pelo WhatsApp após preencher o formulário." : "Autorizo que pessoas com pistas reais abram uma conversa comigo pelo WhatsApp após preencher o formulário."}</span></label>${row?.visibility === "private" && localPreview ? `<p class="hint full">Este registro ainda não foi publicado. Ao salvar, ele ficará disponível publicamente. Confira as informações antes de continuar.</p>` : ""}${kind === "lost" ? `<label class="check-label full"><input type="checkbox" name="reuse_pet_photos"><span>Adicionar fotos cadastradas do meu animal a este alerta.</span></label><p class="hint full">A confirmação associa até cinco fotos do animal a este alerta. Elas só aparecem no feed se o alerta for público.</p>` : ""}<label class="full">${id ? "Substituir foto principal (opcional)" : kind === "found" ? "Fotos do animal encontrado (opcional)" : "Fotos do anúncio (opcional)"}<input class="control" type="file" name="photo" ${!id ? "multiple" : ""} accept="image/jpeg,image/png,image/webp"><span class="hint">JPEG, PNG ou WebP, até ${ORIGINAL_LIMIT_LABEL} por arquivo. ${id ? "Selecione outra foto para substituir a principal. As demais fotos serão preservadas." : "Você pode selecionar até cinco fotos. As imagens são reprocessadas para remover metadados antes do envio."}</span></label></div><label class="check-label"><input type="checkbox" name="rights" required><span>Confirmo que posso usar as informações e a foto.</span></label><p class="form-error" role="alert"></p><div class="actions"><button class="btn primary" type="submit">${row?.visibility === "private" && localPreview ? "Salvar e publicar" : id ? "Salvar alterações" : "Publicar alerta"}</button><a class="btn secondary" href="${id ? url("pet", id) : "#home"}">Cancelar</a></div></form>`, true), id ? "Editar alerta" : types[kind]);
     const grid = document.querySelector("#real-occurrence-form .form-grid");
     if (grid && showPicker) {
       grid.insertAdjacentHTML("beforeend", pointPickerMarkup("occurrence", kind === "found"));
@@ -1782,6 +1755,11 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
     sessionStorage.removeItem(returnKey);
     return next && /^#[a-z-]+(?:\/[a-z0-9-]+){0,2}$/i.test(next) ? next : "#painel-tutor";
   }
+  /** Sessão recuperada sem novo login: quem foi levado à tela de entrada volta para onde estava. */
+  function onSessionRestored() {
+    if (routeInfo().route === "login") navigate(returnAfterLogin());
+    else void render();
+  }
   async function onSubmit(event) {
     const form = event.target;
     if (localPreview && form.classList?.contains("local-admin-action")) {
@@ -2060,7 +2038,9 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
         const locationDescription = formValue(form, "location_description");
         const consent = form.elements.location_consent?.checked;
         const reusePhotos = form.elements.reuse_pet_photos?.checked;
-        const files = await Promise.all(selected.map(preparePhoto));
+        // Uma por vez: decodificar várias fotos grandes ao mesmo tempo esgota a memória do celular.
+        const files = [];
+        for (const file of selected) files.push(await preparePhoto(file));
         if (!form.isConnected) throw Error("O formulário foi fechado antes de salvar.");
         if (point && !consent)
           throw Error("Confirme a divulgação da região aproximada ou remova o marcador.");
@@ -2144,6 +2124,13 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
     dialog.querySelector(suspending ? "textarea" : "button[type=submit]")?.focus();
   }
   async function onClick(event) {
+    if (event.target.closest(".skip-link")) {
+      // O fragmento da URL é a rota: o atalho só move o foco, sem navegar.
+      event.preventDefault();
+      const heading = document.querySelector("#real-screen h1");
+      if (heading) { heading.tabIndex = -1; heading.focus(); }
+      return;
+    }
     if (event.target.closest("a[href^=\"#\"]") && document.querySelector("#real-screen form[aria-busy=true]")) { event.preventDefault(); message("Aguarde a conclusão do salvamento antes de sair."); return; }
     if (handleDesktopMenuClick(event)) return;
     const link = event.target.closest("a[href^=\"#\"]");
@@ -2376,8 +2363,10 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
       } else if (action === "set-pet-cover") {
         await D.setPetCover(target.dataset.id);
         void render();
-      } else if (action === "delete-pet-photo") {
+      } else if (action === "delete-pet-photo") confirmDialog("Excluir foto?", "A fotografia será removida somente do cadastro deste animal. Alertas que já usam a mesma foto não mudam.", "confirm-delete-pet-photo", target.dataset.id);
+      else if (action === "confirm-delete-pet-photo") {
         await D.deletePetPhoto(target.dataset.id);
+        document.querySelector("#real-dialog").close();
         message("Foto removida.");
         void render();
       }
@@ -2463,10 +2452,9 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
     if (event.target.id === "real-query") {
       filters.query = event.target.value;
       const cards = [...document.querySelectorAll("#real-results .pet")];
-      const term = filters.query.toLocaleLowerCase("pt-BR");
       let count = 0;
       for (const card of cards) {
-        card.hidden = !String(card.dataset.search || "").includes(term);
+        card.hidden = !matchesSearch(card.dataset.search || "", filters.query);
         if (!card.hidden) count++;
       }
       const resultCount = document.querySelector("#real-result-count");
@@ -2556,7 +2544,7 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
       const selected = [...event.target.files];
       if (selected.length > 5) { message("Escolha no máximo cinco fotos."); event.target.value = ""; return; }
       for (const file of selected) {
-        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) { message("Use JPEG, PNG ou WebP com até 5 MiB por foto."); event.target.value = ""; preview.innerHTML = ""; return; }
+        if (!isAcceptedPhoto(file)) { message(`Use JPEG, PNG ou WebP com até ${ORIGINAL_LIMIT_LABEL} por foto.`); event.target.value = ""; preview.innerHTML = ""; return; }
         const source = URL.createObjectURL(file);
         photos.push(source);
         preview.insertAdjacentHTML("beforeend", `<figure><img src="${source}" alt="Prévia de ${esc(file.name)}"><figcaption>${esc(file.name)}</figcaption></figure>`);
@@ -2583,5 +2571,5 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
       closeMobileMenu(true);
     }
   }
-  window.BPRealApp = Object.freeze({ mount, render, onClick, onSubmit, onInput, onChange, onKeydown });
+  window.BPRealApp = Object.freeze({ mount, render, onClick, onSubmit, onInput, onChange, onKeydown, onSessionRestored });
 })();

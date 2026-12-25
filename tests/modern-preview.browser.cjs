@@ -213,6 +213,7 @@ const chrome = process.env.CHROME_PATH || [
 
     await page.goto(`${base}/#animal/${petId}`);
     await page.getByRole("button", { name: "Excluir", exact: true }).click();
+    await page.locator("#real-dialog").getByRole("button", { name: "Confirmar" }).click();
     await page.getByText("Nenhuma fotografia cadastrada.").waitFor();
     await page.goto(`${base}/#pet/${lostId}`);
     await page.locator("#real-photo-gallery img").waitFor();

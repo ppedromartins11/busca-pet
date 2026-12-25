@@ -43,6 +43,9 @@
         return authError("WEAK_PASSWORD", "Escolha uma senha mais forte.");
       return authError(error.code || "SUPABASE_ERROR", fallback);
     };
+    // Rede instável, limite ou servidor fora do ar: nada disso é uma recusa da sessão.
+    const isTransient = (error, status = error?.status) => error?.name === "AuthRetryableFetchError"
+      || status === 0 || status === 429 || status >= 500;
     const comparableUser = (value) => value && JSON.stringify({
       id: value.id, email: value.email, roles: [...value.roles].sort(), activeRole: value.activeRole,
       status: value.status, partnerStatus: value.partner?.status || null,
@@ -53,7 +56,8 @@
       }
     };
     const unwrap = (result, message) => {
-      if (result.error) throw authError(result.error.code || "SUPABASE_ERROR", message || result.error.message);
+      if (result.error) throw authError(result.error.code || "SUPABASE_ERROR", message || result.error.message,
+        { transient: isTransient(result.error, result.status) });
       return result.data;
     };
     const sessionView = (session) => session ? {
@@ -70,7 +74,9 @@
       currentUser = null;
       recoveryGranted = false;
       sessionExpired ||= expired;
-      if (hadIdentity) notify({ kind: reason, relevant: true, signedOutUserId: previousUserId });
+      // Rascunhos só são apagados quando a pessoa sai ou a conta é suspensa; sessão vencida os preserva.
+      const clearsDrafts = ["signed-out", "account-suspended"].includes(reason);
+      if (hadIdentity) notify({ kind: reason, relevant: true, signedOutUserId: clearsDrafts ? previousUserId : null });
     };
     const pendingRead = () => {
       try {
@@ -136,6 +142,8 @@
       if (!session) { setEmpty(false, "signed-out"); return null; }
       const { data: identity, error: identityError } = await supabase.auth.getUser();
       if (epoch !== authEpoch) return null;
+      if (isTransient(identityError))
+        throw authError("AUTH_UNAVAILABLE", "Não foi possível confirmar a sessão agora.", { transient: true });
       if (identityError || !identity?.user || identity.user.id !== session.user.id)
         throw authError(identityError?.code || "SESSION_INVALID", "Sessão inválida. Entre novamente.");
       if (onboarding) await completeOnboarding(identity.user);
@@ -184,14 +192,19 @@
       const changed = previousComparable !== comparableUser(currentUser);
       if (changed) notify({
         kind: previousComparable ? "identity-or-permissions-changed" : "signed-in",
-        event, relevant: true,
+        event, relevant: true, restored: !previousComparable && !explicitAuthOperation && event !== "PASSWORD_RECOVERY",
       });
       return copy(currentUser);
     }
     supabase.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY") recoveryGranted = true;
       else if (event === "SIGNED_IN" && currentUser?.id !== session?.user?.id) recoveryGranted = false;
-      if (event === "SIGNED_OUT") { setEmpty(false, "signed-out"); return; }
+      if (event === "SIGNED_OUT") {
+        // O SDK também emite este evento ao ter a renovação recusada, sempre com o token já vencido.
+        const expired = !explicitAuthOperation && Boolean(currentSession) && Date.parse(currentSession.expiresAt) <= Date.now();
+        setEmpty(expired, expired ? "session-expired" : "signed-out");
+        return;
+      }
       if (explicitAuthOperation && event === "SIGNED_IN") return;
       if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED" || event === "PASSWORD_RECOVERY") {
         // A chamada ao Data API deve ocorrer fora do callback do GoTrue.
@@ -201,21 +214,31 @@
           hydrate(session, { event, epoch }).catch((error) => {
           if (epoch !== authEpoch) return;
           authIssue = error.message;
+          // Sem resposta do servidor, a mesma conta continua: sair apagaria os rascunhos dela.
+          if (error.transient && currentUser?.id === session?.user?.id) return;
           // Falha transitória de perfil no refresh não é logout.
           if (event !== "TOKEN_REFRESHED") setEmpty(false, "session-invalid");
           });
         }, 0);
       }
     });
-    const ready = (async () => {
+    const restoreSession = async (retryDelays) => {
+      const epoch = authEpoch;
       try {
         const data = unwrap(await supabase.auth.getSession(), "Não foi possível recuperar a sessão.");
-        if (data.session) await hydrate(data.session, { event: "INITIAL_SESSION" });
+        if (data.session) await hydrate(data.session, { event: "INITIAL_SESSION", epoch });
       } catch (error) {
+        if (epoch !== authEpoch) return;
         authIssue = error.message;
         setEmpty();
+        if (!error.transient || !retryDelays.length) return;
+        // O site abriu sem resposta do servidor: a sessão guardada continua válida e merece nova tentativa.
+        const [delay, ...remaining] = retryDelays;
+        const pending = authEpoch;
+        setTimeout(() => { if (pending === authEpoch && !currentUser) void restoreSession(remaining); }, delay);
       }
-    })();
+    };
+    const ready = restoreSession([2000, 8000, 30000]);
     async function signIn(email, password) {
       await ready;
       let cleanEmail;
@@ -283,7 +306,9 @@
       }
     }
     async function signOut() {
-      unwrap(await supabase.auth.signOut(), "Não foi possível encerrar a sessão.");
+      explicitAuthOperation = true;
+      try { unwrap(await supabase.auth.signOut(), "Não foi possível encerrar a sessão."); }
+      finally { explicitAuthOperation = false; }
       setEmpty();
     }
     async function deleteAccount(password, confirmed) {
@@ -381,8 +406,20 @@
       const data = unwrap(result, "Não foi possível recuperar a sessão.");
       return hydrate(data.session, { epoch });
     }
+    // Ao acordar o aparelho, o token vence antes de o SDK renová-lo. Só o SDK sabe se a
+    // sessão acabou: ele a preserva sem rede e emite SIGNED_OUT quando o servidor a recusa.
+    let renewal = null;
+    const renewSession = () => {
+      if (renewal) return;
+      const epoch = authEpoch;
+      renewal = Promise.resolve(supabase.auth.getSession()).then(({ data, error }) => {
+        if (epoch !== authEpoch) return;
+        if (data?.session && data.session.user.id === currentUser?.id) currentSession = sessionView(data.session);
+        else if (!error && !data?.session) setEmpty(true, "session-expired");
+      }).catch(() => {}).finally(() => { renewal = null; });
+    };
     const getSession = () => {
-      if (currentSession && Date.parse(currentSession.expiresAt) <= Date.now()) setEmpty(true);
+      if (currentSession && Date.parse(currentSession.expiresAt) <= Date.now()) renewSession();
       return copy(currentSession);
     };
     const getUser = () => copy(currentUser);

@@ -24,6 +24,7 @@
   if (app.onBreakpoint) responsiveQuery?.addEventListener("change", app.onBreakpoint);
   if (configured) window.BPAuth.onChange?.((_, change) => {
     if (change?.signedOutUserId) window.BPDrafts?.clearUser(change.signedOutUserId);
+    if (change?.restored && app.onSessionRestored) { app.onSessionRestored(); return; }
     // TOKEN_REFRESHED não muda a interface e não pode recriar o formulário ativo.
     if (change?.relevant !== false) app.render();
   });
