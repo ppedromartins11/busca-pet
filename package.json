@@ -19,6 +19,7 @@
     "dev": "vite",
     "demo": "node scripts/start-demo.mjs",
     "preview:local": "node scripts/start-modern-preview.mjs",
+    "test:browser:home": "node tests/home-ui.browser.cjs",
     "test:browser:usability": "node tests/usability-regressions.browser.cjs",
     "test:browser:modern-preview": "node tests/modern-preview.browser.cjs && node tests/modern-preview-journey.browser.cjs && node tests/modern-preview-admin.browser.cjs",
     "build": "vite build",
