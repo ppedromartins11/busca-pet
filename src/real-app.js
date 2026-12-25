@@ -1782,6 +1782,11 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
     sessionStorage.removeItem(returnKey);
     return next && /^#[a-z-]+(?:\/[a-z0-9-]+){0,2}$/i.test(next) ? next : "#painel-tutor";
   }
+  /** Sessão recuperada sem novo login: quem foi levado à tela de entrada volta para onde estava. */
+  function onSessionRestored() {
+    if (routeInfo().route === "login") navigate(returnAfterLogin());
+    else void render();
+  }
   async function onSubmit(event) {
     const form = event.target;
     if (localPreview && form.classList?.contains("local-admin-action")) {
@@ -2583,5 +2588,5 @@ import { connectedLegal, legalMarkup } from "./connected-legal.js";
       closeMobileMenu(true);
     }
   }
-  window.BPRealApp = Object.freeze({ mount, render, onClick, onSubmit, onInput, onChange, onKeydown });
+  window.BPRealApp = Object.freeze({ mount, render, onClick, onSubmit, onInput, onChange, onKeydown, onSessionRestored });
 })();
